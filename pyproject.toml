@@ -72,6 +72,8 @@ all = [
     "oilpriceapi[pandas,async,stream,cache,cli]",
 ]
 dev = [
+    # The CLI and chart tests use importorskip, so without these CI skips them
+    "oilpriceapi[cli,viz]",
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
     "pytest-asyncio>=0.21.0",
