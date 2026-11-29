@@ -4,6 +4,27 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-11-29
+
+### Added
+
+- **Energy Supply Constraints resource (`client.constraints`, #174).** Added
+  synchronous `ConstraintsResource` and asynchronous `AsyncConstraintsResource`
+  covering `GET /v1/constraints/monitors` (`region`/`category` filters),
+  `GET /v1/constraints/us`, and `GET /v1/constraints/padd/{1..5}` with local
+  argument validation (`oilpriceapi-api#11691`).
+- **Crack spread `benchmark_basis` and historical `unit` (#174).** Exposed
+  `benchmark_basis` (`physical_spot` vs. `futures` per leg) on `CrackSpread`
+  and `CrackSpreadHistory`, plus `unit` on `CrackSpreadHistory`
+  (`oilpriceapi-api#11681`).
+
+### Fixed
+
+- **Stopped sending unread `?region=` on `storage.regional()` (#174).**
+  `GET /v1/storage/regional` refuses unknown query parameters with HTTP 400
+  (`oilpriceapi-api#11644`). Passing `region` to `storage.regional(region=...)`
+  now emits a `DeprecationWarning` and filters the returned payload client-side.
+
 ## [1.18.0] - 2026-11-15
 
 ### Changed
