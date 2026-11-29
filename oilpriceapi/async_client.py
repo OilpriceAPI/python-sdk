@@ -40,7 +40,6 @@ from .async_resources import (
     AsyncWebhooksResource,
     AsyncWellProductionResource,
 )
-from .resources.constraints import AsyncConstraintsResource
 from .exceptions import (
     ConfigurationError,
     OilPriceAPIError,
@@ -49,6 +48,7 @@ from .exceptions import (
 )
 from .models import HistoricalPrice, HistoricalResponse, MarketBrief, Price
 from .resource_validators import format_date
+from .resources.constraints import AsyncConstraintsResource
 from .retry import (
     RetryStrategy,
     mark_ambiguous_write,
