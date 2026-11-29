@@ -2,8 +2,10 @@
 Unit tests for StorageResource
 """
 
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import Mock, patch
+
 from oilpriceapi import OilPriceAPI
 
 
@@ -47,16 +49,19 @@ class TestStorageResource:
             assert spr["crude_oil"] == 500000000
 
     def test_regional(self, client):
-        """Test getting regional storage levels"""
+        """Test getting regional storage levels filters client-side without ?region="""
         mock_regional = {
-            "region": "PADD3",
-            "crude_oil": 200000000
+            "PADD1": {"region": "PADD1", "crude_oil": 150000000},
+            "PADD3": {"region": "PADD3", "crude_oil": 200000000},
         }
 
-        with patch.object(client, 'request', return_value={"data": mock_regional}):
-            regional = client.storage.regional(region="PADD3")
+        with patch.object(client, "request", return_value={"data": mock_regional}) as req:
+            with pytest.warns(DeprecationWarning, match="storage.regional"):
+                regional = client.storage.regional(region="PADD3")
 
+            req.assert_called_once_with(method="GET", path="/v1/storage/regional")
             assert regional["region"] == "PADD3"
+            assert regional["crude_oil"] == 200000000
 
     def test_regional_all(self, client):
         """Test getting all regional storage levels"""
@@ -65,7 +70,8 @@ class TestStorageResource:
             "PADD2": {"crude_oil": 100000000}
         }
 
-        with patch.object(client, 'request', return_value={"data": mock_all}):
+        with patch.object(client, "request", return_value={"data": mock_all}) as req:
             regional = client.storage.regional()
 
+            req.assert_called_once_with(method="GET", path="/v1/storage/regional")
             assert "PADD1" in regional

@@ -48,6 +48,7 @@ from .exceptions import (
 )
 from .models import HistoricalPrice, HistoricalResponse, MarketBrief, Price
 from .resource_validators import format_date
+from .resources.constraints import AsyncConstraintsResource
 from .retry import (
     RetryStrategy,
     mark_ambiguous_write,
@@ -186,6 +187,8 @@ class AsyncOilPriceAPI:
         self.indicators = AsyncIndicatorsResource(self)
         # LTL + parcel carrier fuel surcharges (#101).
         self.fuel_surcharge = AsyncFuelSurchargeResource(self)
+        # Energy Supply Constraints monitors and US/PADD indices (/v1/constraints/*).
+        self.constraints = AsyncConstraintsResource(self)
 
         # WebSocket price-update namespace (requires the [stream] extra).
         # Lazily imports `websockets` only when a stream is actually opened.

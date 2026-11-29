@@ -148,6 +148,7 @@ class CrackSpread(_WireModel):
     components: Dict[str, PricedLeg]
     timestamp: datetime
     changes: MetricChanges
+    benchmark_basis: Optional[Dict[str, str]] = None
     data_stale: Optional[bool] = None
     stale_warning: Optional[str] = None
 
@@ -181,6 +182,8 @@ class CrackSpreadHistory(_WireModel):
     data_revised_at: Optional[datetime]
     count: int
     data: List[CrackSpreadPoint]
+    unit: Optional[str] = None
+    benchmark_basis: Optional[Dict[str, str]] = None
 
 
 class GasoilCrackLeg(_WireModel):
