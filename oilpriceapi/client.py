@@ -31,6 +31,7 @@ from .resources.analysis import AnalysisResource
 from .resources.analytics import AnalyticsResource
 from .resources.bunker_fuels import BunkerFuelsResource
 from .resources.commodities import CommoditiesResource
+from .resources.constraints import ConstraintsResource
 from .resources.data_quality import DataQualityResource
 from .resources.data_sources import DataSourcesResource
 from .resources.demo import DemoResource
@@ -220,6 +221,8 @@ class OilPriceAPI:
         self.demo = DemoResource(self)
         # LTL + parcel carrier fuel surcharges (#101).
         self.fuel_surcharge = FuelSurchargeResource(self)
+        # Energy Supply Constraints monitors and US/PADD indices (/v1/constraints/*).
+        self.constraints = ConstraintsResource(self)
 
         # Visualization is optional and built on first use of ``viz`` (#151):
         # constructing a client must not import matplotlib or warn about it.

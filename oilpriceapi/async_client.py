@@ -40,6 +40,7 @@ from .async_resources import (
     AsyncWebhooksResource,
     AsyncWellProductionResource,
 )
+from .resources.constraints import AsyncConstraintsResource
 from .exceptions import (
     ConfigurationError,
     OilPriceAPIError,
@@ -186,6 +187,8 @@ class AsyncOilPriceAPI:
         self.indicators = AsyncIndicatorsResource(self)
         # LTL + parcel carrier fuel surcharges (#101).
         self.fuel_surcharge = AsyncFuelSurchargeResource(self)
+        # Energy Supply Constraints monitors and US/PADD indices (/v1/constraints/*).
+        self.constraints = AsyncConstraintsResource(self)
 
         # WebSocket price-update namespace (requires the [stream] extra).
         # Lazily imports `websockets` only when a stream is actually opened.

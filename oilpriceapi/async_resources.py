@@ -519,13 +519,23 @@ class AsyncStorageResource:
         return response
 
     async def regional(self, region: Optional[str] = None) -> Dict[str, Any]:
-        params = {}
+        if region is not None:
+            import warnings
+
+            warnings.warn(
+                "Passing `region` to storage.regional() is deprecated: "
+                "GET /v1/storage/regional returns all regions and refuses `?region=`. "
+                "Filtering client-side instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        response = await self.client.request(method="GET", path="/v1/storage/regional")
+        payload = response["data"] if isinstance(response, dict) and "data" in response else response
         if region:
-            params["region"] = region
-        response = await self.client.request(method="GET", path="/v1/storage/regional", params=params)
-        if "data" in response:
-            return response["data"]
-        return response
+            from .resources.storage import _filter_regional_storage
+
+            return _filter_regional_storage(payload, region)
+        return payload
 
     async def history(self, code: str, period: str = "90d") -> Dict[str, Any]:
         """Storage history (``/v1/storage/history/{code}``). See the sync docstring."""
