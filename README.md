@@ -33,7 +33,7 @@ for an account. Confirm access in the current API response and documentation.
 
 ## Authenticate
 
-Create an API key in the [OilPriceAPI dashboard](https://www.oilpriceapi.com/auth/signup)
+Create an API key in the [OilPriceAPI dashboard](https://www.oilpriceapi.com/auth/signup?utm_source=python-sdk&utm_medium=sdk&utm_content=readme)
 and provide it through the environment. Do not put a key in source code, a
 notebook cell, a URL, logs, screenshots, or issue text.
 
