@@ -34,6 +34,9 @@ from .metrics_models import (
     PriceContext,
     RefineryMargin,
     RefineryMarginHistory,
+    SparkSpread,
+    SparkSpreadAll,
+    SparkSpreadHistory,
     StorageAnalytics,
 )
 from .models import (
@@ -1935,6 +1938,74 @@ class AsyncSpreadsResource:
     async def physical_premium_all(self) -> List[PhysicalPremium]:
         """Latest premium for every commodity with data."""
         return await metrics_ops.run_async(self.client, metrics_ops.physical_premium_all())
+
+    async def spark(
+        self,
+        zone: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        carbon_price: Optional[float] = None,
+        chp_thermal_efficiency: Optional[float] = None,
+        capacity_mw: Optional[float] = None,
+        include_components: Optional[bool] = None,
+    ) -> SparkSpread:
+        """Latest spark spread and clean spark spread for a US, UK, or EU power zone."""
+        return await metrics_ops.run_async(
+            self.client,
+            metrics_ops.spark(
+                zone=zone,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                carbon_price=carbon_price,
+                chp_thermal_efficiency=chp_thermal_efficiency,
+                capacity_mw=capacity_mw,
+                include_components=include_components,
+            ),
+        )
+
+    async def spark_all(
+        self,
+        market: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        chp_thermal_efficiency: Optional[float] = None,
+        capacity_mw: Optional[float] = None,
+        include_components: Optional[bool] = None,
+    ) -> SparkSpreadAll:
+        """Latest spark spreads across all zones (or filtered by ``us`` / ``uk`` / ``eu``)."""
+        return await metrics_ops.run_async(
+            self.client,
+            metrics_ops.spark_all(
+                market=market,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                chp_thermal_efficiency=chp_thermal_efficiency,
+                capacity_mw=capacity_mw,
+                include_components=include_components,
+            ),
+        )
+
+    async def spark_historical(
+        self,
+        zone: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        carbon_price: Optional[float] = None,
+        start_date: Optional[metrics_ops.DateInput] = None,
+        end_date: Optional[metrics_ops.DateInput] = None,
+    ) -> SparkSpreadHistory:
+        """Daily historical spark spread and clean spark spread series."""
+        return await metrics_ops.run_async(
+            self.client,
+            metrics_ops.spark_historical(
+                zone=zone,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                carbon_price=carbon_price,
+                start_date=start_date,
+                end_date=end_date,
+            ),
+        )
 
 
 class AsyncIndicatorsResource:
