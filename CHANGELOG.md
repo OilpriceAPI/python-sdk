@@ -4,6 +4,32 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-14
+
+### Added
+
+- **US/UK/EU Spark & Clean Spark Spread endpoints (`client.spreads`, #178).**
+  Added synchronous (`SpreadsResource`) and asynchronous
+  (`AsyncSpreadsResource`) methods with local argument validation and typed
+  Pydantic response models (`SparkSpread`, `SparkSpreadAll`,
+  `SparkSpreadHistory`):
+  - `client.spreads.spark(...)` (`GET /v1/spreads/spark`) for programmable
+    U.S., UK, and European spark and clean spark spreads supporting
+    `zone`, `heat_rate` / `efficiency`, `carbon_price`,
+    `chp_thermal_efficiency`, and `capacity_mw`.
+  - `client.spreads.spark_all(...)` (`GET /v1/spreads/spark/all`) for the
+    live spark spread matrix across available `us`, `uk`, and `eu` markets.
+  - `client.spreads.spark_historical(...)` (`GET /v1/spreads/spark/historical`)
+    for daily historical spark and clean spark spread series.
+- **Derived-only spark spread mode (`include_components=False`, #178).**
+  Passing `include_components=False` to `client.spreads.spark(...)` or
+  `client.spreads.spark_all(...)` omits underlying leg prices and cost
+  breakdowns, returning strictly derived spread values, dispatch signals,
+  and statistical analytics.
+- **90-day z-score and regime context (#178).** Exposed
+  `SparkSpreadHistoricalContext` (`window_days`, `observations`, `mean`,
+  `std`, `z_score`, `percentile`, `regime`) on spark spread responses.
+
 ## [1.19.0] - 2026-11-29
 
 ### Added
