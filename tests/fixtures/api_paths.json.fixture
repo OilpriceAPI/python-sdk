@@ -1,7 +1,7 @@
 {
   "source": {
     "repo": "OilpriceAPI/oilpriceapi-api",
-    "commit": "b6409371949656afca6516b176703970550ea30c"
+    "commit": "34d5ef5a7c601eede809efef8eed2fc1d32692c0"
   },
   "routes": [
     "DELETE /v1/alerts/{}",
@@ -437,6 +437,9 @@
     "GET /v1/spreads/physical-premium",
     "GET /v1/spreads/physical-premium/all",
     "GET /v1/spreads/physical-premium/historical",
+    "GET /v1/spreads/spark",
+    "GET /v1/spreads/spark/all",
+    "GET /v1/spreads/spark/historical",
     "GET /v1/status",
     "GET /v1/storage",
     "GET /v1/storage/cushing",
@@ -614,6 +617,9 @@
     "/v1/spreads/physical-premium",
     "/v1/spreads/physical-premium/all",
     "/v1/spreads/physical-premium/historical",
+    "/v1/spreads/spark",
+    "/v1/spreads/spark/all",
+    "/v1/spreads/spark/historical",
     "/v1/storage/cushing",
     "/v1/subscriptions",
     "/v1/subscriptions/events",
