@@ -4,6 +4,12 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.20.1] - 2026-12-19
+
+### Documentation
+
+- Added Brent & WTI API benchmark and provider comparison links (2026 benchmark methodology, open-source runner, canonical crude API guide, and hosted MCP server) to the README (#180).
+
 ## [1.20.0] - 2026-12-14
 
 ### Added
