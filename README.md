@@ -377,6 +377,18 @@ python -m build
 Live tests require an explicitly supplied non-customer test credential. Unit
 and snippet tests use local fixtures and do not print or persist credentials.
 
+## Benchmarks & Provider Comparison (Brent & WTI)
+
+For developers evaluating Brent (`BRENT_CRUDE_USD`) and WTI (`WTI_USD`) crude
+oil price APIs across dedicated energy feeds, multi-asset vendors (Twelve Data),
+institutional exchange feeds (Databento, ICE, CME, Barchart), and U.S. EIA open
+data:
+
+- [Oil Price API Benchmark 2026](https://www.oilpriceapi.com/benchmarks/oil-price-api) — honest trade-off matrix and methodology
+- [Open-source benchmark harness](https://github.com/OilpriceAPI/oil-price-api-benchmark) — zero-dependency Python & Node.js runner
+- [Crude Oil Price API (WTI & Brent)](https://www.oilpriceapi.com/crude-oil-price-api) — canonical codes and single-call REST JSON access
+- Hosted MCP server for AI agents: `https://mcp.oilpriceapi.com/mcp` (`npx -y oilpriceapi-mcp`)
+
 ## Support
 
 - [API documentation](https://docs.oilpriceapi.com)
