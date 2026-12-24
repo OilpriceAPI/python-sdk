@@ -1,9 +1,63 @@
-"""Typed OilPriceAPI errors and compatibility parsing for API responses."""
+"""Typed OilPriceAPI errors, billing warnings, and compatibility parsing."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import httpx
+
+HEADER_BILLING_STATUS = "x-oilpriceapi-billing-status"
+HEADER_BILLING_ACTION = "x-oilpriceapi-billing-action"
+
+
+@dataclass(frozen=True)
+class BillingWarning:
+    """Proactive billing warning parsed from 2xx response headers.
+
+    Surfaced when the API returns ``X-OilPriceAPI-Billing-Status`` (for example
+    ``"past_due"``) and/or ``X-OilPriceAPI-Billing-Action`` on a successful
+    response so applications can alert operators before requests start failing
+    with HTTP 402.
+    """
+
+    status: str
+    action: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"status": self.status, "action": self.action}
+
+    def __str__(self) -> str:
+        if self.action:
+            return f"OilPriceAPI billing warning ({self.status}): {self.action}"
+        return f"OilPriceAPI billing warning ({self.status})"
+
+
+def billing_warning_from_headers(headers: Any) -> Optional[BillingWarning]:
+    """Parse proactive billing warning headers case-insensitively.
+
+    Returns ``None`` when ``headers`` is not a mapping or neither header is
+    present as a non-empty string.
+    """
+    if not isinstance(headers, Mapping):
+        return None
+
+    status: Optional[str] = None
+    action: Optional[str] = None
+    for name, value in headers.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            continue
+        lower = name.lower()
+        stripped = value.strip()
+        if not stripped:
+            continue
+        if lower == HEADER_BILLING_STATUS:
+            status = stripped
+        elif lower == HEADER_BILLING_ACTION:
+            action = stripped
+
+    if status is None and action is None:
+        return None
+    return BillingWarning(status=status or "warning", action=action)
 
 _SENSITIVE_HEADERS = {
     "authorization",
@@ -170,6 +224,13 @@ def _parse_reset_time(value: Any) -> Optional[datetime]:
             return None
 
 
+def _optional_str(value: Any) -> Optional[str]:
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return None
+
+
 class OilPriceAPIError(Exception):
     """Stable base contract for API, transport, and configuration errors."""
 
@@ -186,6 +247,10 @@ class OilPriceAPIError(Exception):
         required_plan: Optional[str] = None,
         required_feature: Optional[str] = None,
         remediation_url: Optional[str] = None,
+        checkout_url: Optional[str] = None,
+        credit_pack_checkout_url: Optional[str] = None,
+        upgrade_url: Optional[str] = None,
+        portal_url: Optional[str] = None,
         retry_after: Any = None,
         retry_metadata: Optional[Dict[str, Any]] = None,
         raw_body: Any = None,
@@ -205,6 +270,10 @@ class OilPriceAPIError(Exception):
         self.required_plan = required_plan
         self.required_feature = required_feature
         self.remediation_url = remediation_url
+        self.checkout_url = checkout_url
+        self.credit_pack_checkout_url = credit_pack_checkout_url
+        self.upgrade_url = upgrade_url
+        self.portal_url = portal_url
         self.retry_after = retry_after
         self.retry_metadata = retry_metadata or {}
         self.raw_body = raw_body if raw_body is not None else response
@@ -263,6 +332,28 @@ class PaymentRequiredError(OilPriceAPIError):
 
     def __init__(self, message: str = "Payment or plan upgrade required", **kwargs: Any):
         super().__init__(message, status_code=402, **kwargs)
+
+    def __str__(self) -> str:
+        base = super().__str__()
+        recovery_parts: List[str] = []
+        seen: set[str] = set()
+        if self.credit_pack_checkout_url:
+            recovery_parts.append(
+                f"One-time credit pack top-up: {self.credit_pack_checkout_url}"
+            )
+            seen.add(self.credit_pack_checkout_url)
+        if self.checkout_url and self.checkout_url not in seen:
+            recovery_parts.append(f"Checkout: {self.checkout_url}")
+            seen.add(self.checkout_url)
+        if self.upgrade_url and self.upgrade_url not in seen:
+            recovery_parts.append(f"Upgrade: {self.upgrade_url}")
+            seen.add(self.upgrade_url)
+        if self.portal_url and self.portal_url not in seen:
+            recovery_parts.append(f"Billing portal: {self.portal_url}")
+            seen.add(self.portal_url)
+        if not recovery_parts:
+            return base
+        return f"{base} ({' | '.join(recovery_parts)})"
 
 
 class PermissionDeniedError(OilPriceAPIError):
@@ -576,6 +667,36 @@ def error_from_response(
     )
     invalid_codes = _string_list(_first_value(sources, "invalid_codes"))
 
+    checkout_url = _optional_str(
+        _first_value(sources, "checkout_url")
+        or _first_value([_mapping(_first_value(sources, "checkout"))], "url")
+    )
+    credit_pack_checkout_url = _optional_str(
+        _first_value(sources, "credit_pack_checkout_url")
+        or _first_value(
+            [_mapping(_first_value(sources, "credit_pack"))],
+            "checkout_url",
+            "url",
+        )
+    )
+    upgrade_url = _optional_str(
+        _first_value(sources, "upgrade_url")
+        # The historical-access 402 (UPGRADE_REQUIRED) nests its link as
+        # ``upgrade.url`` and sends no top-level ``upgrade_url``.
+        or _first_value([_mapping(_first_value(sources, "upgrade"))], "url")
+    )
+    portal_url = _optional_str(
+        _first_value(sources, "portal_url")
+        or _first_value([_mapping(_first_value(sources, "billing"))], "portal_url", "url")
+    )
+    remediation_url = (
+        _optional_str(_first_value(sources, "remediation_url", "upgrade_url", "action_url"))
+        or upgrade_url
+        or checkout_url
+        or credit_pack_checkout_url
+        or portal_url
+    )
+
     raw_response = raw_body if isinstance(raw_body, dict) else None
     common: Dict[str, Any] = {
         "response": raw_response,
@@ -594,15 +715,11 @@ def error_from_response(
             "required_feature",
             "feature",
         ),
-        "remediation_url": _first_value(
-            sources,
-            "remediation_url",
-            "upgrade_url",
-            "action_url",
-        )
-        # The historical-access 402 (UPGRADE_REQUIRED) nests its link as
-        # ``upgrade.url`` and sends no top-level ``upgrade_url``.
-        or _first_value([_mapping(_first_value(sources, "upgrade"))], "url"),
+        "remediation_url": remediation_url,
+        "checkout_url": checkout_url,
+        "credit_pack_checkout_url": credit_pack_checkout_url,
+        "upgrade_url": upgrade_url,
+        "portal_url": portal_url,
         "retry_metadata": retry_metadata,
         "raw_body": raw_body,
         "raw_text": raw_text,

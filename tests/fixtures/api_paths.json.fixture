@@ -521,6 +521,7 @@
     "POST /v1/subscriptions/{}/pause",
     "POST /v1/subscriptions/{}/resume",
     "POST /v1/users/activate-trial",
+    "POST /v1/verify",
     "POST /v1/webhooks",
     "POST /v1/webhooks/{}/reactivate",
     "POST /v1/webhooks/{}/test",
