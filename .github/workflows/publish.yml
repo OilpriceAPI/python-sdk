@@ -61,7 +61,10 @@ jobs:
         run: pytest tests/ --ignore=tests/integration --ignore=tests/contract -m 'not slow' --cov=oilpriceapi -v
 
       - name: Audit installed dependencies
-        run: pip-audit
+        # Ignore unfixed upstream Pillow advisory (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9,
+        # ImageMath integer division) pulled in only via dev/viz matplotlib; oilpriceapi
+        # has no runtime Pillow dependency. Remove once an upstream Pillow fix ships.
+        run: pip-audit --ignore-vuln CVE-2026-137940
 
       - name: Validate public storefront claims
         run: python scripts/validate_storefront_claims.py
