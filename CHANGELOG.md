@@ -4,6 +4,15 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.21.0] - 2026-12-24
+
+### Added
+
+- Offline Ed25519 cryptographic signature verification against `/.well-known/jwks.json` and online receipt verification (#183).
+- Self-serve HTTP 402 recovery links and proactive billing warning headers (#183).
+- Automatic bounded `ETag` / `If-None-Match` (`304 Not Modified`) caching for GET requests (#183).
+- Freight and maritime fuel surcharge (FSC) audit helper (#183).
+
 ## [1.20.1] - 2026-12-19
 
 ### Documentation
