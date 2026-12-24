@@ -94,6 +94,14 @@ READ_SHAPED_SYNC = [
     ),
     pytest.param(lambda c: c.webhooks.test("123"), id="webhooks.test"),
     pytest.param(lambda c: c.alerts.test("123"), id="alerts.test"),
+    pytest.param(
+        lambda c: c.verify_signature(
+            timestamp="1700000000",
+            signature="v1=AAAA",
+            content_sha256="0" * 64,
+        ),
+        id="client.verify_signature",
+    ),
 ]
 
 READ_SHAPED_ASYNC = [
@@ -103,6 +111,14 @@ READ_SHAPED_ASYNC = [
     ),
     pytest.param(lambda c: c.webhooks.test("123"), id="webhooks.test"),
     pytest.param(lambda c: c.alerts.test("123"), id="alerts.test"),
+    pytest.param(
+        lambda c: c.verify_signature(
+            timestamp="1700000000",
+            signature="v1=AAAA",
+            content_sha256="0" * 64,
+        ),
+        id="client.verify_signature",
+    ),
 ]
 
 
@@ -262,6 +278,6 @@ def test_the_read_shaped_posts_actually_pass_idempotent():
         for relative, line_number, window in _post_call_sites()
         if "idempotent=True" in window
     }
-    assert len(declared) == 6, (
-        f"expected 6 read-shaped POSTs (3 sync, 3 async), found {sorted(declared)}"
+    assert len(declared) == 8, (
+        f"expected 8 read-shaped POSTs (4 sync, 4 async), found {sorted(declared)}"
     )

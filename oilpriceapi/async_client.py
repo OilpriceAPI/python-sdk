@@ -7,16 +7,19 @@ Async/await support for high-performance applications.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import os
+import warnings
 from datetime import datetime
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union, cast
+from typing import Any, AsyncGenerator, Callable, Dict, List, Mapping, Optional, Tuple, Union, cast
 
 import httpx
 
 logger = logging.getLogger(__name__)
 
 from ._body import decode_json_body
+from ._etag_cache import ETagCache, ETagCacheEntry
 from ._subscriptions_common import unwrap_data
 from ._url import resolve_api_url
 from .async_resources import (
@@ -41,8 +44,11 @@ from .async_resources import (
     AsyncWellProductionResource,
 )
 from .exceptions import (
+    BillingWarning,
     ConfigurationError,
     OilPriceAPIError,
+    ValidationError,
+    billing_warning_from_headers,
     error_from_exception,
     error_from_response,
 )
@@ -56,6 +62,23 @@ from .retry import (
     validated_max_retries,
     validated_timeout,
 )
+from .verification import (
+    DEFAULT_JWKS_TTL_SECONDS,
+    DEFAULT_VERIFY_URL,
+    ED25519_ALGORITHM,
+    HEADER_CONTENT_SHA256,
+    HEADER_KEY_ID,
+    HEADER_SIGNATURE,
+    HEADER_TIMESTAMP,
+    HEADER_VERIFY_URL,
+    JWKSCache,
+    SignatureReceipt,
+    compute_content_sha256,
+    extract_signature_headers,
+    has_cryptography,
+    parse_signature_receipt,
+)
+from .verification import async_verify_response as _async_verify_response_offline
 
 
 class AsyncOilPriceAPI:
@@ -99,6 +122,13 @@ class AsyncOilPriceAPI:
         app_url: Optional[str] = None,
         app_name: Optional[str] = None,
         enable_telemetry: bool = False,
+        *,
+        verify_responses: bool = False,
+        jwks_ttl: float = DEFAULT_JWKS_TTL_SECONDS,
+        on_billing_warning: Optional[Callable[[BillingWarning], Any]] = None,
+        warn_on_billing_headers: bool = False,
+        enable_etag_cache: bool = True,
+        etag_cache_max_entries: int = 256,
     ):
         # Get API key
         self.api_key = api_key or os.environ.get("OILPRICEAPI_KEY")
@@ -201,6 +231,24 @@ class AsyncOilPriceAPI:
 
         self._telemetry = Telemetry(enabled=enable_telemetry)
 
+        # Cryptographic signature verification, proactive billing warnings, and ETag cache
+        self._verify_responses = bool(verify_responses)
+        self._jwks_cache = JWKSCache(
+            jwks_url=f"{self.base_url.rstrip('/')}/.well-known/jwks.json",
+            ttl_seconds=jwks_ttl,
+            timeout=self.timeout,
+        )
+        self.last_signature_receipt: Optional[SignatureReceipt] = None
+        self._last_raw_response_body: Optional[bytes] = None
+        self._last_response_headers: Dict[str, str] = {}
+
+        self._on_billing_warning = on_billing_warning
+        self._warn_on_billing_headers = bool(warn_on_billing_headers)
+        self.last_billing_warning: Optional[BillingWarning] = None
+
+        self._enable_etag_cache = bool(enable_etag_cache)
+        self._etag_cache = ETagCache(max_entries=etag_cache_max_entries)
+
     async def _ensure_client(self):
         """
         Ensure HTTP client is created with connection pooling.
@@ -223,6 +271,273 @@ class AsyncOilPriceAPI:
                 limits=limits,
                 follow_redirects=True,
             )
+
+    @staticmethod
+    def _extract_str_headers(response: Any) -> Dict[str, str]:
+        raw_headers = getattr(response, "headers", None)
+        if not isinstance(raw_headers, Mapping):
+            return {}
+        return {
+            str(k): v
+            for k, v in raw_headers.items()
+            if isinstance(k, str) and isinstance(v, str)
+        }
+
+    @staticmethod
+    def _get_header_ci(headers: Mapping[str, str], name: str) -> Optional[str]:
+        target = name.lower()
+        for k, v in headers.items():
+            if k.lower() == target and v.strip():
+                return v.strip()
+        return None
+
+    @staticmethod
+    def _extract_raw_bytes(response: Any) -> Optional[bytes]:
+        raw = getattr(response, "content", None)
+        if isinstance(raw, bytes):
+            return raw
+        if isinstance(raw, bytearray):
+            return bytes(raw)
+        return None
+
+    def _prepare_etag_request(
+        self,
+        method: str,
+        url: str,
+        params: Optional[Dict[str, Any]],
+        kwargs: Dict[str, Any],
+    ) -> Tuple[Optional[str], Dict[str, Any]]:
+        if not self._enable_etag_cache or method.upper() != "GET":
+            return None, kwargs
+        cache_key = ETagCache.make_key(method, url, params)
+        cached = self._etag_cache.get(cache_key)
+        if cached is None:
+            return cache_key, kwargs
+        existing_headers = kwargs.get("headers")
+        if isinstance(existing_headers, Mapping) and any(
+            str(k).lower() == "if-none-match" for k in existing_headers
+        ):
+            return cache_key, kwargs
+        merged_headers = dict(existing_headers) if isinstance(existing_headers, Mapping) else {}
+        merged_headers["If-None-Match"] = cached.etag
+        updated_kwargs = dict(kwargs)
+        updated_kwargs["headers"] = merged_headers
+        return cache_key, updated_kwargs
+
+    async def _process_billing_headers(self, response: Any) -> None:
+        warning = billing_warning_from_headers(getattr(response, "headers", None))
+        self.last_billing_warning = warning
+        if warning is None:
+            return
+        logger.warning(str(warning))
+        if self._warn_on_billing_headers:
+            warnings.warn(str(warning), UserWarning, stacklevel=3)
+        if self._on_billing_warning is not None:
+            result = self._on_billing_warning(warning)
+            if inspect.isawaitable(result):
+                await result
+
+    async def _process_signature_headers(
+        self, response: Any, *, path: str
+    ) -> Tuple[Optional[SignatureReceipt], Optional[bytes], Dict[str, str]]:
+        str_headers = self._extract_str_headers(response)
+        raw_bytes = self._extract_raw_bytes(response)
+        self._last_raw_response_body = raw_bytes
+        self._last_response_headers = str_headers
+        receipt = parse_signature_receipt(str_headers, raw_body=raw_bytes)
+        if (
+            receipt is not None
+            and self._verify_responses
+            and raw_bytes is not None
+            and path.rstrip("/") != "/v1/verify"
+        ):
+            receipt = await self.verify_response(raw_bytes, str_headers, online_fallback=True)
+        self.last_signature_receipt = receipt
+        return receipt, raw_bytes, str_headers
+
+    async def _handle_not_modified(
+        self,
+        response: Any,
+        cache_key: Optional[str],
+    ) -> Union[Dict[str, Any], List[Any]]:
+        await self._process_billing_headers(response)
+        response_headers = self._extract_str_headers(response)
+        if cache_key is not None:
+            cached = self._etag_cache.record_hit(cache_key)
+            if cached is not None:
+                merged_headers = dict(cached.headers)
+                merged_headers.update(response_headers)
+                new_etag = self._get_header_ci(response_headers, "etag")
+                if new_etag and new_etag != cached.etag:
+                    self._etag_cache.set(
+                        cache_key,
+                        ETagCacheEntry(
+                            etag=new_etag,
+                            body=cached.body,
+                            raw_body=cached.raw_body,
+                            headers=merged_headers,
+                            signature_receipt=cached.signature_receipt,
+                        ),
+                    )
+                fresh_receipt = parse_signature_receipt(
+                    response_headers, raw_body=cached.raw_body
+                )
+                self._last_raw_response_body = cached.raw_body
+                self._last_response_headers = merged_headers
+                self.last_signature_receipt = fresh_receipt or cached.signature_receipt
+                return cached.body
+        return {}
+
+    def clear_etag_cache(self) -> None:
+        """Clear the in-memory ETag conditional GET cache."""
+        self._etag_cache.clear()
+
+    @property
+    def etag_cache_stats(self) -> Dict[str, int]:
+        """Return ETag cache hit, miss, and entry counts."""
+        return self._etag_cache.stats
+
+    async def verify_signature(
+        self,
+        *,
+        timestamp: str,
+        signature: str,
+        body: Optional[Union[bytes, bytearray, str]] = None,
+        content_sha256: Optional[str] = None,
+        key_id: Optional[str] = None,
+        verify_url: Optional[str] = None,
+    ) -> SignatureReceipt:
+        """Verify a response signature online via ``POST /v1/verify``."""
+        if body is None and content_sha256 is None:
+            raise ValidationError(
+                "Provide either 'body' or 'content_sha256' to verify_signature()",
+                field="content_sha256",
+                status_code=None,
+            )
+
+        payload: Dict[str, Any] = {
+            "timestamp": str(timestamp),
+            "signature": signature,
+        }
+        computed_sha: Optional[str] = None
+        if content_sha256 is not None:
+            payload["content_sha256"] = content_sha256.strip().lower()
+            computed_sha = payload["content_sha256"]
+        elif isinstance(body, (bytes, bytearray)):
+            computed_sha = compute_content_sha256(body)
+            payload["content_sha256"] = computed_sha
+        else:
+            assert isinstance(body, str)
+            computed_sha = compute_content_sha256(body)
+            payload["body"] = body
+
+        if key_id is not None:
+            payload["key_id"] = key_id
+
+        response = await self.request(
+            method="POST",
+            path="/v1/verify",
+            json_data=payload,
+            idempotent=True,
+        )
+        data = unwrap_data(response) if isinstance(response, dict) else {}
+        valid = bool(data.get("valid", False))
+        return SignatureReceipt(
+            verified=valid,
+            key_id=data.get("key_id") or key_id,
+            timestamp=str(data.get("timestamp") or timestamp),
+            content_sha256=data.get("content_sha256") or computed_sha,
+            signature=signature,
+            verify_url=verify_url or DEFAULT_VERIFY_URL,
+            algorithm=str(data.get("algorithm") or ED25519_ALGORITHM),
+            method="online_api",
+            reason=None if valid else str(data.get("reason") or "Online signature verification failed"),
+            verified_at=data.get("verified_at"),
+        )
+
+    async def verify_response(
+        self,
+        raw_body: Union[bytes, bytearray, str],
+        headers: Mapping[str, Any],
+        *,
+        online_fallback: bool = True,
+        jwks: Optional[Mapping[str, Any]] = None,
+    ) -> SignatureReceipt:
+        """Verify an API response's Ed25519 signature (offline or online fallback)."""
+        if has_cryptography():
+            return await _async_verify_response_offline(
+                raw_body,
+                headers,
+                jwks=jwks,
+                jwks_cache=self._jwks_cache,
+            )
+
+        if not online_fallback:
+            return await _async_verify_response_offline(
+                raw_body,
+                headers,
+                jwks=jwks,
+                jwks_cache=self._jwks_cache,
+            )
+
+        extracted = extract_signature_headers(headers) or {}
+        key_id = extracted.get(HEADER_KEY_ID)
+        timestamp = extracted.get(HEADER_TIMESTAMP)
+        signature = extracted.get(HEADER_SIGNATURE)
+        header_sha = extracted.get(HEADER_CONTENT_SHA256)
+        verify_url = extracted.get(HEADER_VERIFY_URL, DEFAULT_VERIFY_URL)
+        computed_sha = compute_content_sha256(raw_body)
+
+        if not timestamp or not signature:
+            return SignatureReceipt(
+                verified=False,
+                key_id=key_id,
+                timestamp=timestamp,
+                content_sha256=computed_sha,
+                signature=signature,
+                verify_url=verify_url,
+                method="online_api",
+                reason="Missing required signature headers (timestamp or signature)",
+            )
+        if header_sha is not None and header_sha.lower() != computed_sha:
+            return SignatureReceipt(
+                verified=False,
+                key_id=key_id,
+                timestamp=timestamp,
+                content_sha256=computed_sha,
+                signature=signature,
+                verify_url=verify_url,
+                method="online_api",
+                reason="Content SHA-256 mismatch: response body was modified",
+            )
+
+        return await self.verify_signature(
+            timestamp=timestamp,
+            signature=signature,
+            content_sha256=computed_sha,
+            key_id=key_id,
+            verify_url=verify_url,
+        )
+
+    async def verify_last_response(
+        self,
+        *,
+        online_fallback: bool = True,
+        jwks: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[SignatureReceipt]:
+        """Verify the most recent signed API response received by this client."""
+        if self._last_raw_response_body is None or not self._last_response_headers:
+            return self.last_signature_receipt
+        if extract_signature_headers(self._last_response_headers) is None:
+            return None
+        receipt = await self.verify_response(
+            self._last_raw_response_body,
+            self._last_response_headers,
+            online_fallback=online_fallback,
+            jwks=jwks,
+        )
+        self.last_signature_receipt = receipt
+        return receipt
 
     async def request(
         self,
@@ -247,6 +562,7 @@ class AsyncOilPriceAPI:
         # move the destination host, because the API key rides on this client
         # and would go with it (#102).
         url = resolve_api_url(self.base_url, path)
+        cache_key, request_kwargs = self._prepare_etag_request(method, url, params, kwargs)
 
         # Retry logic
         import time as _time
@@ -260,18 +576,46 @@ class AsyncOilPriceAPI:
                 )
 
                 response = await self._client.request(
-                    method=method, url=url, params=params, json=json_data, **kwargs
+                    method=method, url=url, params=params, json=json_data, **request_kwargs
                 )
 
                 logger.debug(f"Async API response: {response.status_code} for {method} {url}")
 
-                if 200 <= response.status_code < 300:
+                if response.status_code == 304:
+                    cached_body = await self._handle_not_modified(response, cache_key)
                     self._track_telemetry(
                         operation=self._sanitize_path(method, path),
                         duration=_time.time() - start_time,
                         success=True,
                     )
-                    return decode_json_body(response)
+                    return cached_body
+
+                if 200 <= response.status_code < 300:
+                    await self._process_billing_headers(response)
+                    body = decode_json_body(response)
+                    receipt, raw_bytes, str_headers = await self._process_signature_headers(
+                        response, path=path
+                    )
+                    if cache_key is not None:
+                        etag = self._get_header_ci(str_headers, "etag")
+                        if etag:
+                            self._etag_cache.record_miss()
+                            self._etag_cache.set(
+                                cache_key,
+                                ETagCacheEntry(
+                                    etag=etag,
+                                    body=body,
+                                    raw_body=raw_bytes,
+                                    headers=str_headers,
+                                    signature_receipt=receipt,
+                                ),
+                            )
+                    self._track_telemetry(
+                        operation=self._sanitize_path(method, path),
+                        duration=_time.time() - start_time,
+                        success=True,
+                    )
+                    return body
                 if response.status_code == 429:
                     retry_after = response.headers.get("Retry-After")
                     logger.warning(

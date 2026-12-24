@@ -17,7 +17,8 @@ The API does not feature-gate these routes by plan. Standard authentication
 and request limits apply.
 """
 
-from typing import Any, List, Optional
+from datetime import datetime
+from typing import Any, List, Optional, Union
 
 from .._fuel_surcharge_common import (
     LTL_LIST_PATH,
@@ -33,7 +34,10 @@ from .._fuel_surcharge_common import (
     parse_rate_list,
     validate_slug,
 )
+from ..exceptions import ValidationError
+from ..fuel_surcharge_calc import FuelSurchargeAuditReceipt, calculate_fuel_surcharge
 from ..models import FuelSurchargeHistoryPage, FuelSurchargeRate, ParcelFuelSurchargeCarrier
+from ..verification import SignatureReceipt
 
 
 class FuelSurchargeResource:
@@ -195,4 +199,87 @@ class FuelSurchargeResource:
             subject="parcel fuel-surcharge history",
             carrier=carrier,
             service_level=service_level,
+        )
+
+    def calculate(
+        self,
+        *,
+        current_fuel_price: Optional[float] = None,
+        state: Optional[str] = None,
+        commodity: Optional[str] = None,
+        base_fuel_price: float = 1.25,
+        mpg: float = 6.0,
+        miles: Optional[float] = None,
+        linehaul_charge: Optional[float] = None,
+        increment_step: float = 0.05,
+        increment_percent: float = 0.5,
+        surcharge_percent: Optional[float] = None,
+        source_timestamp: Optional[Union[str, datetime]] = None,
+        source: Optional[str] = None,
+        currency: str = "USD",
+        unit: str = "gallon",
+        verify_receipt: bool = False,
+        signature_receipt: Optional[SignatureReceipt] = None,
+        verify_url: Optional[str] = None,
+    ) -> FuelSurchargeAuditReceipt:
+        """Calculate an audit-ready fuel surcharge receipt.
+
+        Supply ``current_fuel_price`` directly for offline calculation, or pass
+        ``state`` (e.g. ``"CA"``) or ``commodity`` (e.g. ``"DIESEL_US_AVERAGE"``)
+        to look up the current price and automatically attach the response's
+        Ed25519 :class:`~oilpriceapi.verification.SignatureReceipt`.
+        """
+        resolved_price = current_fuel_price
+        resolved_ts = source_timestamp
+        resolved_source = source
+        resolved_commodity = commodity
+        resolved_currency = currency
+        resolved_unit = unit
+        resolved_receipt = signature_receipt
+
+        if resolved_price is None:
+            if state is not None:
+                diesel = self.client.diesel.get_price(state)
+                resolved_price = diesel.price
+                resolved_ts = resolved_ts or diesel.updated_at
+                resolved_source = resolved_source or diesel.source
+                resolved_commodity = resolved_commodity or f"DIESEL_{diesel.state.upper()}"
+                resolved_currency = diesel.currency or resolved_currency
+                resolved_unit = diesel.unit or resolved_unit
+            elif commodity is not None:
+                price = self.client.prices.get(commodity)
+                resolved_price = price.value
+                resolved_ts = resolved_ts or price.timestamp
+                resolved_commodity = price.commodity or commodity
+                resolved_currency = price.currency or resolved_currency
+                resolved_unit = price.unit or resolved_unit
+            else:
+                raise ValidationError(
+                    "Provide current_fuel_price, state, or commodity to calculate a fuel surcharge",
+                    field="current_fuel_price",
+                    status_code=None,
+                )
+
+            if resolved_receipt is None:
+                if verify_receipt:
+                    resolved_receipt = self.client.verify_last_response()
+                else:
+                    resolved_receipt = getattr(self.client, "last_signature_receipt", None)
+
+        return calculate_fuel_surcharge(
+            current_fuel_price=resolved_price,
+            base_fuel_price=base_fuel_price,
+            mpg=mpg,
+            miles=miles,
+            linehaul_charge=linehaul_charge,
+            increment_step=increment_step,
+            increment_percent=increment_percent,
+            surcharge_percent=surcharge_percent,
+            source_timestamp=resolved_ts,
+            source=resolved_source,
+            commodity=resolved_commodity,
+            currency=resolved_currency,
+            unit=resolved_unit,
+            signature_receipt=resolved_receipt,
+            verify_url=verify_url,
         )

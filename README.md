@@ -24,6 +24,7 @@ python -m pip install oilpriceapi
 Optional extras are installed only when the application uses them:
 
 ```bash
+python -m pip install "oilpriceapi[verify]"  # Offline Ed25519 response verification
 python -m pip install "oilpriceapi[pandas]"
 python -m pip install "oilpriceapi[stream]"
 ```
@@ -33,7 +34,7 @@ for an account. Confirm access in the current API response and documentation.
 
 ## Authenticate
 
-Create an API key in the [OilPriceAPI dashboard](https://www.oilpriceapi.com/auth/signup)
+Create an API key in the [OilPriceAPI dashboard](https://www.oilpriceapi.com/auth/signup?utm_source=python-sdk&utm_medium=sdk&utm_content=readme)
 and provide it through the environment. Do not put a key in source code, a
 notebook cell, a URL, logs, screenshots, or issue text.
 
@@ -241,6 +242,101 @@ carriers in `error.suggestions`. `page` must be 1 or more and `per_page` 1 to
 100; the SDK refuses other values rather than letting the API clamp them.
 See [`examples/fuel_surcharge.py`](examples/fuel_surcharge.py).
 
+## Recipes: Signed Receipts, Freight Audits, and AI Grounding
+
+### Quant & Compliance: Point-in-Time (`as_of`) + Ed25519 Signed Receipt
+
+Responses signed with `X-OilPriceAPI-*` Ed25519 headers can be verified locally
+against `https://api.oilpriceapi.com/.well-known/jwks.json` (with 1-hour in-memory
+JWKS caching and automatic refresh on key rotation) using the exact raw wire
+bytes — JSON is never re-serialized:
+
+```python
+import os
+
+from oilpriceapi import OilPriceAPI
+
+with OilPriceAPI(api_key=os.environ["OILPRICEAPI_KEY"], verify_responses=True) as client:
+    payload = client.request("GET", "/v1/prices/latest", params={"by_code": "BRENT_CRUDE_USD"})
+    receipt = client.last_signature_receipt
+
+record = payload["data"]
+as_of = record.get("as_of") or record.get("created_at")
+assert receipt is not None and receipt.verified
+print(record["price"], as_of, receipt.key_id, receipt.verify_url)
+```
+
+Install `pip install "oilpriceapi[verify]"` for offline Ed25519 verification via
+`cryptography`. Without that extra, `client.verify_last_response()` and
+`client.verify_signature(...)` verify via `POST /v1/verify`.
+
+### Freight & Maritime: Diesel Lookup + Audit-Ready Fuel Surcharge Receipt
+
+Combine a live state diesel lookup (or your own benchmark fuel price) with the
+zero-dependency `calculate_fuel_surcharge` helper to attach an audit-ready
+cryptographic receipt to freight or maritime invoices:
+
+```python
+import os
+
+from oilpriceapi import OilPriceAPI, calculate_fuel_surcharge
+
+with OilPriceAPI(api_key=os.environ["OILPRICEAPI_KEY"]) as client:
+    # Live state diesel lookup + verified Ed25519 receipt attached automatically
+    invoice_fsc = client.fuel_surcharge.calculate(
+        state="CA",
+        base_fuel_price=1.25,
+        mpg=6.0,
+        miles=450,
+        verify_receipt=True,
+    )
+
+print(
+    f"FSC {invoice_fsc.fsc_percent}% | ${invoice_fsc.per_mile_rate:.4f}/mi | "
+    f"Total ${invoice_fsc.total_surcharge:.2f} | Verify: {invoice_fsc.verify_url}"
+)
+
+# Pure offline calculation (no network call required)
+offline = calculate_fuel_surcharge(
+    current_fuel_price=3.85,
+    base_fuel_price=1.25,
+    mpg=6.0,
+    miles=450,
+    source_timestamp="2026-12-24T00:00:00Z",
+)
+```
+
+### AI Agents: Cryptographically Grounded Market Briefs
+
+Give agent tool outputs a tamper-evident audit trail (`content_sha256`,
+`key_id`, `signature`, and `verify_url`):
+
+```python
+import os
+
+from oilpriceapi import OilPriceAPI
+
+with OilPriceAPI(api_key=os.environ["OILPRICEAPI_KEY"]) as client:
+    brief = client.market_brief(["BRENT_CRUDE_USD", "WTI_USD"], narrative=True)
+    receipt = client.verify_last_response()
+
+grounded_citation = {
+    "as_of": brief.as_of.isoformat() if brief.as_of else None,
+    "prices": {c.code: c.price for c in brief.commodities},
+    "signature_verified": bool(receipt and receipt.verified),
+    "verify_url": receipt.verify_url if receipt else None,
+}
+```
+
+### ETag Conditional Caching (`304 Not Modified`)
+
+`OilPriceAPI` and `AsyncOilPriceAPI` cache `ETag` headers on `GET` requests by
+default (`enable_etag_cache=True`) and send `If-None-Match` on repeat calls.
+When the server answers `304 Not Modified`, the client returns the cached
+response body and preserves the associated signature receipt, avoiding redundant
+transfers on unchanged data. Inspect stats with `client.etag_cache_stats` or
+clear the cache with `client.clear_etag_cache()`.
+
 ## Complete pandas DataFrames
 
 Install the optional pandas support, then request a historical DataFrame:
@@ -291,15 +387,31 @@ The package exposes typed errors for the customer-recoverable boundaries:
 ```python
 from oilpriceapi import (
     AuthenticationError,
+    BillingWarning,
+    OilPriceAPI,
     OilPriceAPIError,
+    PaymentRequiredError,
     RateLimitError,
     TimeoutError,
 )
+
+
+def handle_billing_warning(warning: BillingWarning) -> None:
+    print("Proactive billing notice:", warning.status, warning.action)
+
+
+client = OilPriceAPI(on_billing_warning=handle_billing_warning)
 
 try:
     price = client.prices.get("BRENT_CRUDE_USD")
 except AuthenticationError:
     print("Replace the missing, expired, or revoked API key.")
+except PaymentRequiredError as error:
+    # Self-serve recovery URLs parsed directly from 402 payloads
+    print("One-time credit pack:", error.credit_pack_checkout_url)
+    print("Checkout:", error.checkout_url)
+    print("Upgrade:", error.upgrade_url)
+    print("Billing portal:", error.portal_url)
 except RateLimitError as error:
     print("Wait for the API-provided reset window.", error.seconds_until_reset)
 except TimeoutError:
@@ -308,7 +420,7 @@ except OilPriceAPIError as error:
     # Safe support context: do not log your API key or request headers.
     if error.request_id:
         print("Support request ID:", error.request_id)
-    if error.status_code in (402, 403):
+    if error.status_code == 403:
         print(
             "Review dataset access for this account.",
             error.required_plan,
@@ -319,10 +431,16 @@ except OilPriceAPIError as error:
         raise
 ```
 
+Proactive `X-OilPriceAPI-Billing-Status` and `X-OilPriceAPI-Billing-Action`
+headers on 2xx responses are captured on `client.last_billing_warning` and
+optionally delivered to `on_billing_warning` or Python `warnings.warn`
+(`warn_on_billing_headers=True`).
+
 All non-2xx responses share the same `OilPriceAPIError` attributes, including
-`status_code`, `code`, `request_id`, plan/feature recovery fields, retry
-metadata, commodity `suggestions` and `invalid_codes`, sanitized response
-`headers`, `raw_body`, and `raw_text`. Canonical nested, fail/data, and legacy
+`status_code`, `code`, `request_id`, plan/feature recovery fields
+(`checkout_url`, `credit_pack_checkout_url`, `upgrade_url`, `portal_url`,
+`remediation_url`), retry metadata, commodity `suggestions` and
+`invalid_codes`, sanitized response `headers`, `raw_body`, and `raw_text`. Canonical nested, fail/data, and legacy
 flat API error envelopes are normalized into that contract. Transport failures
 use `NetworkError`; timeouts remain the more specific `TimeoutError`.
 

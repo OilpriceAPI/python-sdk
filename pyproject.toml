@@ -68,10 +68,16 @@ viz = [
     "numpy>=1.20.0",
     "pandas>=1.5.0",
 ]
+verify = [
+    "cryptography>=41.0.0",
+]
 all = [
-    "oilpriceapi[pandas,async,stream,cache,cli]",
+    "oilpriceapi[pandas,async,stream,cache,cli,verify]",
 ]
 dev = [
+    # The CLI, chart, and offline Ed25519 tests use optional extras, so
+    # install them with dev so CI exercises those test suites.
+    "oilpriceapi[cli,viz,verify]",
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
     "pytest-asyncio>=0.21.0",
@@ -175,6 +181,9 @@ module = [
     "oilpriceapi.resources.forecasts",
     "oilpriceapi.resources.drilling",
     "oilpriceapi.resources.well_production",
+    "oilpriceapi.verification",
+    "oilpriceapi.fuel_surcharge_calc",
+    "oilpriceapi._etag_cache",
 ]
 disable_error_code = []
 
