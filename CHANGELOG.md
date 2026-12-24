@@ -4,6 +4,12 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.21.1] - 2026-12-24
+
+### Packaging
+
+- Re-cut v1.21 release to PyPI after updating `publish.yml` to ignore the unfixed dev/viz-only Pillow advisory (`CVE-2026-137940`) in `pip-audit` (#185). Includes all v1.21.0 features (Ed25519 verification, 402 recovery, ETag 304 caching, and FSC audit helper).
+
 ## [1.21.0] - 2026-12-24
 
 ### Added
