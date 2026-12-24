@@ -58,7 +58,7 @@ jobs:
         run: ruff check oilpriceapi/
 
       - name: Run unit tests
-        run: pytest tests/ --ignore=tests/integration --ignore=tests/contract -m 'not slow' --cov=oilpriceapi -v
+        run: pytest tests/ --ignore=tests/integration -m 'not slow' --cov=oilpriceapi -v
 
       - name: Audit installed dependencies
         # Ignore unfixed upstream Pillow advisory (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9,

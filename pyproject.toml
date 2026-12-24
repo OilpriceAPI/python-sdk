@@ -203,7 +203,7 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-report=html",
     "--cov-report=xml",
-    "--cov-fail-under=50",
+    "--cov-fail-under=75",
     "-v",
 ]
 markers = [
@@ -211,8 +211,7 @@ markers = [
     "contract: marks tests as contract tests (validates API assumptions)",
     "slow: marks tests as slow running (deselect with '-m \"not slow\"')",
     "unit: marks tests as unit tests (fast, mocked)",
-    "live: marks tests that hit the real API (require OILPRICEAPI_TEST_KEY)",
-    "live: marks tests that hit the public live demo API (no API key needed)",
+    "live: marks tests that hit the real API (demo keyless or OILPRICEAPI_TEST_KEY)",
 ]
 
 [tool.coverage.run]
