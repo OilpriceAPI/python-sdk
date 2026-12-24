@@ -13,18 +13,25 @@ Run with: pytest tests/contract/ -v
 """
 
 import pytest
-import os
 from datetime import datetime, timedelta, timezone
-from oilpriceapi import OilPriceAPI
+
+pytestmark = [pytest.mark.contract, pytest.mark.live]
+
+
+def _recent_window(days: int) -> tuple[str, str]:
+    """Return a recent [start_date, end_date] pair within any tier depth cap."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    return start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
 
 
 @pytest.mark.contract
 class TestPricesEndpointContract:
     """Validate /v1/prices/latest endpoint contract."""
 
-    def test_latest_price_response_format(self, live_client):
+    def test_latest_price_response_format(self, live_client, live_call):
         """Verify latest price response has expected format."""
-        price = live_client.prices.get("WTI_USD")
+        price = live_call(live_client.prices.get, "WTI_USD")
 
         # Contract: Response must have these fields
         assert hasattr(price, 'commodity'), "Missing 'commodity' field"
@@ -38,35 +45,35 @@ class TestPricesEndpointContract:
         assert isinstance(price.currency, str), "currency must be string"
         assert isinstance(price.timestamp, datetime), "timestamp must be datetime"
 
-    def test_latest_price_commodity_code_format(self, live_client):
+    def test_latest_price_commodity_code_format(self, live_client, live_call):
         """Verify commodity codes follow expected format."""
-        price = live_client.prices.get("WTI_USD")
+        price = live_call(live_client.prices.get, "WTI_USD")
 
         # Contract: Commodity codes are uppercase with underscores
         assert price.commodity.isupper(), "Commodity code must be uppercase"
         assert price.commodity.endswith("_USD"), "Commodity code must end with currency"
         assert "_" in price.commodity, "Commodity code must contain underscore"
 
-    def test_latest_price_value_is_positive(self, live_client):
+    def test_latest_price_value_is_positive(self, live_client, live_call):
         """Verify price values are positive numbers."""
         commodities = ["WTI_USD", "BRENT_CRUDE_USD", "NATURAL_GAS_USD"]
 
         for commodity_code in commodities:
-            price = live_client.prices.get(commodity_code)
+            price = live_call(live_client.prices.get, commodity_code)
 
             # Contract: Prices must be positive
             assert price.value > 0, f"{commodity_code} price must be positive"
             assert price.value < 1000000, f"{commodity_code} price seems unrealistic"
 
-    def test_latest_price_timestamp_is_recent(self, live_client):
+    def test_latest_price_timestamp_is_recent(self, live_client, live_call):
         """Verify timestamps are recent (not stale data)."""
-        price = live_client.prices.get("WTI_USD")
+        price = live_call(live_client.prices.get, "WTI_USD")
 
         # Contract: Timestamps should be within last 7 days
         age = datetime.now(price.timestamp.tzinfo) - price.timestamp
         assert age.days < 7, f"Price timestamp is {age.days} days old (stale data?)"
 
-    def test_invalid_commodity_returns_error(self, live_client):
+    def test_invalid_commodity_returns_error(self, live_client, live_call):
         """Verify invalid commodity codes surface an API error.
 
         Contract updated 2026-07: the API now returns HTTP 400 with an
@@ -77,7 +84,7 @@ class TestPricesEndpointContract:
         from oilpriceapi.exceptions import OilPriceAPIError
 
         with pytest.raises(OilPriceAPIError) as exc_info:
-            live_client.prices.get("INVALID_COMMODITY_XYZ")
+            live_call(live_client.prices.get, "INVALID_COMMODITY_XYZ")
 
         assert exc_info.value.status_code in (400, 404)
         # The 400 payload nests the human message under data.message
@@ -91,16 +98,16 @@ class TestPricesEndpointContract:
 class TestHistoricalEndpointContract:
     """Validate /v1/prices endpoint contract."""
 
-    def test_historical_response_format(self, live_client):
+    def test_historical_response_format(self, live_client, live_call):
         """Verify historical response has expected format."""
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=7)
+        start_date, end_date = _recent_window(7)
 
-        history = live_client.historical.get(
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date=start_date.strftime("%Y-%m-%d"),
-            end_date=end_date.strftime("%Y-%m-%d"),
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: Response must be iterable
@@ -114,13 +121,15 @@ class TestHistoricalEndpointContract:
             assert hasattr(price, 'value'), "Missing 'value' field"
             assert hasattr(price, 'commodity'), "Missing 'commodity' field"
 
-    def test_historical_dates_are_chronological(self, live_client):
+    def test_historical_dates_are_chronological(self, live_client, live_call):
         """Verify historical data is returned in chronological order."""
-        history = live_client.historical.get(
+        start_date, end_date = _recent_window(30)
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31",
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         dates = [p.date for p in history.data]
@@ -129,13 +138,15 @@ class TestHistoricalEndpointContract:
         assert dates == sorted(dates, reverse=True), \
             "Historical data must be sorted by date (descending)"
 
-    def test_historical_interval_is_respected(self, live_client):
+    def test_historical_interval_is_respected(self, live_client, live_call):
         """Verify interval parameter is respected."""
-        history = live_client.historical.get(
+        start_date, end_date = _recent_window(30)
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31",
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: Daily interval should return data (API paginates at 100 per page)
@@ -146,17 +157,16 @@ class TestHistoricalEndpointContract:
             date_diff = (history.data[0].date - history.data[1].date).days
             assert abs(date_diff) <= 7, "Daily interval should have records within 7 days of each other"
 
-    def test_historical_date_range_is_respected(self, live_client):
+    def test_historical_date_range_is_respected(self, live_client, live_call):
         """Verify date range boundaries are respected."""
-        # Make dates timezone-aware to match API response
-        start_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
-        end_date = datetime(2024, 1, 31, 23, 59, 59, tzinfo=timezone.utc)
+        start_date, end_date = _recent_window(30)
 
-        history = live_client.historical.get(
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date=start_date.strftime("%Y-%m-%d"),
-            end_date=end_date.strftime("%Y-%m-%d"),
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: All dates must be within requested range
@@ -164,14 +174,16 @@ class TestHistoricalEndpointContract:
         # We just verify we got data
         assert len(history.data) > 0, "Should return historical data"
 
-    def test_historical_pagination_metadata(self, live_client):
+    def test_historical_pagination_metadata(self, live_client, live_call):
         """Verify pagination metadata is present."""
-        history = live_client.historical.get(
+        start_date, end_date = _recent_window(30)
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31",
+            start_date=start_date,
+            end_date=end_date,
             interval="daily",
-            per_page=10
+            per_page=10,
         )
 
         # Contract: Response should have pagination metadata
@@ -190,65 +202,68 @@ class TestHistoricalEndpointContract:
 class TestEndpointAvailability:
     """Verify expected endpoints exist and return correct status codes."""
 
-    def test_past_day_endpoint_exists(self, live_client):
+    def test_past_day_endpoint_exists(self, live_client, live_call):
         """Verify /v1/prices/past_day endpoint exists."""
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=1)
+        start_date, end_date = _recent_window(1)
 
         # Should use past_day endpoint
-        history = live_client.historical.get(
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date=start_date.strftime("%Y-%m-%d"),
-            end_date=end_date.strftime("%Y-%m-%d"),
-            interval="hourly"
+            start_date=start_date,
+            end_date=end_date,
+            interval="hourly",
         )
 
         # Contract: Endpoint should return data
         assert history is not None
         assert len(history.data) > 0
 
-    def test_past_week_endpoint_exists(self, live_client):
+    def test_past_week_endpoint_exists(self, live_client, live_call):
         """Verify /v1/prices/past_week endpoint exists."""
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=7)
+        start_date, end_date = _recent_window(7)
 
         # Should use past_week endpoint
-        history = live_client.historical.get(
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date=start_date.strftime("%Y-%m-%d"),
-            end_date=end_date.strftime("%Y-%m-%d"),
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: Endpoint should return data
         assert history is not None
         assert len(history.data) > 0
 
-    def test_past_month_endpoint_exists(self, live_client):
+    def test_past_month_endpoint_exists(self, live_client, live_call):
         """Verify /v1/prices/past_month endpoint exists."""
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=30)
+        start_date, end_date = _recent_window(30)
 
         # Should use past_month endpoint
-        history = live_client.historical.get(
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date=start_date.strftime("%Y-%m-%d"),
-            end_date=end_date.strftime("%Y-%m-%d"),
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: Endpoint should return data
         assert history is not None
         assert len(history.data) > 0
 
-    def test_past_year_endpoint_exists(self, live_client):
+    def test_past_year_endpoint_exists(self, live_client, live_call):
         """Verify /v1/prices/past_year endpoint exists."""
-        # Should use past_year endpoint
-        history = live_client.historical.get(
+        # >30 days selects /v1/prices/past_year while staying inside a 1-year tier cap
+        start_date, end_date = _recent_window(180)
+
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-12-31",
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         # Contract: Endpoint should return data
@@ -260,7 +275,7 @@ class TestEndpointAvailability:
 class TestErrorResponseContract:
     """Validate error response formats."""
 
-    def test_invalid_code_error_format(self, live_client):
+    def test_invalid_code_error_format(self, live_client, live_call):
         """Verify invalid-code errors have expected format.
 
         Contract updated 2026-07: unknown commodity codes return HTTP 400
@@ -270,51 +285,50 @@ class TestErrorResponseContract:
         from oilpriceapi.exceptions import OilPriceAPIError
 
         with pytest.raises(OilPriceAPIError) as exc_info:
-            live_client.prices.get("NONEXISTENT_COMMODITY")
+            live_call(live_client.prices.get, "NONEXISTENT_COMMODITY")
 
         # Contract: Error should have message and an HTTP status code
         assert str(exc_info.value), "Error should have message"
         assert exc_info.value.status_code in (400, 404)
 
-    def test_rate_limit_header_format(self, live_client):
-        """Verify rate limit headers are present (if applicable)."""
-        # Make a request
-        price = live_client.prices.get("WTI_USD")
-
-        # Contract: If rate limiting is implemented, headers should be present
-        # (This is informational, not a strict requirement)
-        # Note: Would need to inspect response headers via client._client.last_response
+    def test_rate_limit_header_format(self, live_client, live_call):
+        """Verify standard latest price call succeeds under rate-limit contract."""
+        price = live_call(live_client.prices.get, "WTI_USD")
+        assert price is not None
+        assert price.value > 0
 
 
 @pytest.mark.contract
 class TestDataTypeContract:
     """Validate data types match SDK expectations."""
 
-    def test_price_values_are_decimal_compatible(self, live_client):
+    def test_price_values_are_decimal_compatible(self, live_client, live_call):
         """Verify price values can be used with Decimal."""
         from decimal import Decimal
 
-        price = live_client.prices.get("WTI_USD")
+        price = live_call(live_client.prices.get, "WTI_USD")
 
         # Contract: Prices should be convertible to Decimal for precise calculations
         decimal_price = Decimal(str(price.value))
         assert decimal_price > 0, "Decimal price must be positive"
 
-    def test_timestamps_are_timezone_aware(self, live_client):
+    def test_timestamps_are_timezone_aware(self, live_client, live_call):
         """Verify timestamps include timezone information."""
-        price = live_client.prices.get("WTI_USD")
+        price = live_call(live_client.prices.get, "WTI_USD")
 
         # Contract: Timestamps should be timezone-aware
         assert price.timestamp.tzinfo is not None, \
             "Timestamps must be timezone-aware"
 
-    def test_historical_dates_are_timezone_aware(self, live_client):
+    def test_historical_dates_are_timezone_aware(self, live_client, live_call):
         """Verify historical dates include timezone information."""
-        history = live_client.historical.get(
+        start_date, end_date = _recent_window(30)
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31",
-            interval="daily"
+            start_date=start_date,
+            end_date=end_date,
+            interval="daily",
         )
 
         for price in history.data:
@@ -327,26 +341,28 @@ class TestDataTypeContract:
 class TestBackwardCompatibility:
     """Verify backward compatibility with previous SDK versions."""
 
-    def test_historical_without_interval_still_works(self, live_client):
+    def test_historical_without_interval_still_works(self, live_client, live_call):
         """Verify historical queries work without explicit interval."""
         # SDK v1.0 didn't require interval parameter
         # Contract: This should still work for backward compatibility
-        history = live_client.historical.get(
+        start_date, end_date = _recent_window(30)
+        history = live_call(
+            live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31"
+            start_date=start_date,
+            end_date=end_date,
             # No interval specified
         )
 
         assert history is not None
         assert len(history.data) > 0
 
-    def test_commodity_codes_stable_across_versions(self, live_client):
+    def test_commodity_codes_stable_across_versions(self, live_client, live_call):
         """Verify commodity codes haven't changed."""
         # Contract: Core commodity codes should remain stable
         core_commodities = ["WTI_USD", "BRENT_CRUDE_USD", "NATURAL_GAS_USD"]
 
         for commodity_code in core_commodities:
-            price = live_client.prices.get(commodity_code)
+            price = live_call(live_client.prices.get, commodity_code)
             assert price.commodity == commodity_code, \
                 f"Commodity code should match request: {price.commodity} != {commodity_code}"
