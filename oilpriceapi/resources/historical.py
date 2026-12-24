@@ -68,8 +68,11 @@ class HistoricalResource:
         # Calculate days in range
         days = (end - start).days
 
-        # Select endpoint based on range
-        if days <= 1:
+        # Select endpoint based on range.
+        # /v1/prices/past_day accepts `at` for a single calendar day and rejects
+        # start_date/end_date (HTTP 400 UNKNOWN_PARAMETERS), so multi-date spans
+        # up to 7 days must route through /v1/prices/past_week.
+        if days == 0:
             return "/v1/prices/past_day"
         elif days <= 7:
             return "/v1/prices/past_week"
@@ -174,18 +177,24 @@ class HistoricalResource:
             "by_type": type_name,
         }
 
-        # Add date parameters if provided
+        # Normalize date parameters if provided
         normalized_start = (
             self._format_date(start_date) if start_date is not None else None
         )
         normalized_end = self._format_date(end_date) if end_date is not None else None
-        if normalized_start is not None:
-            params["start_date"] = normalized_start
-        if normalized_end is not None:
-            params["end_date"] = normalized_end
 
         # Select optimal endpoint based on date range
         endpoint = self._get_optimal_endpoint(normalized_start, normalized_end)
+
+        # /v1/prices/past_day accepts `at` (single day) and rejects start_date/end_date
+        if endpoint == "/v1/prices/past_day":
+            if normalized_start is not None:
+                params["at"] = normalized_start
+        else:
+            if normalized_start is not None:
+                params["start_date"] = normalized_start
+            if normalized_end is not None:
+                params["end_date"] = normalized_end
 
         # Calculate appropriate timeout
         request_timeout = self._calculate_timeout(normalized_start, normalized_end, timeout)
