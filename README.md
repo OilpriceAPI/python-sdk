@@ -337,6 +337,19 @@ response body and preserves the associated signature receipt, avoiding redundant
 transfers on unchanged data. Inspect stats with `client.etag_cache_stats` or
 clear the cache with `client.clear_etag_cache()`.
 
+## UK NBP Gas and Irish Power Settlements
+
+```python
+curve = client.futures.settlement_curve("nbp-gas", date="2026-12-23")
+history = client.futures.settlement_history("irish-power", "2027-Q1")
+```
+
+NBP is quoted in pence per therm; its quarters, seasons and years are averages
+derived from the monthly contracts and are marked `derived`. Irish power is
+quoted in EUR per MWh and is thinly traded, so a settlement may be an exchange
+estimate. Both are end-of-day values, one per trading date. The UK day-ahead price is the ordinary
+code `NATURAL_GAS_NBP_DAY_AHEAD_GBP`, also in pence per therm.
+
 ## Complete pandas DataFrames
 
 Install the optional pandas support, then request a historical DataFrame:

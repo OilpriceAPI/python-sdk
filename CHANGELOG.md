@@ -4,6 +4,18 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+### Added
+
+- UK NBP gas (`nbp-gas`, pence per therm) and Irish SEM baseload power
+  (`irish-power`, EUR per MWh) daily settlements, sync and async:
+  `client.futures.settlement_curve(contract, date=None)` returns the curve for
+  one trading date and `client.futures.settlement_history(contract, delivery,
+  start_date=None, end_date=None)` returns one month, quarter, year or NBP
+  season. NBP quarters, seasons and years are averages derived from the monthly
+  contracts. Irish power is thinly traded, so a settlement may be an exchange
+  estimate. `historical()`, `ohlc()`, `intraday()` and `calendar_spreads()` have
+  no route for these two families and raise `FuturesContractError`.
+
 ## [1.21.1] - 2026-12-24
 
 ### Packaging
