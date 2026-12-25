@@ -265,7 +265,7 @@ class FuturesResource:
             date: Trading date. Defaults to the latest available date.
 
         Returns:
-            ``name``, ``exchange``, ``currency``, ``unit``, ``trade_date``,
+            ``name``, ``source``, ``currency``, ``unit``, ``trade_date``,
             ``stale`` and a ``contracts`` list with ``contract``, ``period``,
             ``delivery_start``, ``delivery_end``, ``settlement``, ``derived``.
 
