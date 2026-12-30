@@ -11,9 +11,18 @@ Skip with: pytest tests/integration -m "not integration"
 import os
 import pytest
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from oilpriceapi import OilPriceAPI
 from oilpriceapi.exceptions import RateLimitError, TimeoutError
+
+pytestmark = [pytest.mark.live, pytest.mark.integration]
+
+
+def _recent_window(days: int) -> tuple[str, str]:
+    """Return a recent [start_date, end_date] pair within any tier depth cap."""
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(days=days)
+    return start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
 
 
 @pytest.mark.integration
@@ -98,12 +107,13 @@ class TestHistoricalEndpointSelection:
 
         This is the EXACT query that failed for Idan in v1.4.1.
         """
+        start_date, end_date = _recent_window(360)
         start_time = time.time()
         history = live_call(
             live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-12-31",
+            start_date=start_date,
+            end_date=end_date,
             interval="daily"
         )
         duration = time.time() - start_time
@@ -136,15 +146,16 @@ class TestHistoricalTimeoutBehavior:
     def test_custom_timeout_is_respected(self, live_client, live_call):
         """Test that custom timeout parameter works."""
         # Try a multi-year query with custom timeout
+        start_date, end_date = _recent_window(400)
         start_time = time.time()
 
         history = live_call(
             live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2020-01-01",
-            end_date="2024-12-31",
+            start_date=start_date,
+            end_date=end_date,
             interval="daily",
-            timeout=180  # 3 minutes for 5 years
+            timeout=180  # 3 minutes for multi-year/year-plus window
         )
         duration = time.time() - start_time
 
@@ -174,12 +185,13 @@ class TestHistoricalTimeoutBehavior:
         assert week_duration < 30  # Uses 30s timeout
 
         # Large query should have longer timeout
+        year_start, year_end = _recent_window(360)
         start_time = time.time()
         history_year = live_call(
             live_client.historical.get,
             commodity="BRENT_CRUDE_USD",
-            start_date="2024-01-01",
-            end_date="2024-12-31",
+            start_date=year_start,
+            end_date=year_end,
             interval="daily"
         )
         year_duration = time.time() - start_time
@@ -245,12 +257,13 @@ class TestHistoricalPerformanceBaselines:
 
         This test documents the exact scenario that failed for Idan.
         """
+        start_date, end_date = _recent_window(360)
         start_time = time.time()
         history = live_call(
             live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-12-31",
+            start_date=start_date,
+            end_date=end_date,
             interval="daily"
         )
         duration = time.time() - start_time
@@ -275,11 +288,12 @@ class TestHistoricalDataQuality:
 
     def test_year_query_returns_complete_data(self, live_client, live_call):
         """Verify 1-year query returns complete dataset."""
+        start_date, end_date = _recent_window(360)
         history = live_call(
             live_client.historical.get,
             commodity="WTI_USD",
-            start_date="2024-01-01",
-            end_date="2024-12-31",
+            start_date=start_date,
+            end_date=end_date,
             interval="daily"
         )
 
@@ -323,11 +337,13 @@ class TestHistoricalStressTests:
         """Test multiple historical queries don't cause issues."""
         import concurrent.futures
 
+        start_date, end_date = _recent_window(30)
+
         def query_historical(commodity):
             return live_client.historical.get(
                 commodity=commodity,
-                start_date="2024-01-01",
-                end_date="2024-01-31",
+                start_date=start_date,
+                end_date=end_date,
                 interval="daily"
             )
 

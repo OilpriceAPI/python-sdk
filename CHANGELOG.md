@@ -4,6 +4,33 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+### Added
+
+- UK NBP gas (`nbp-gas`, pence per therm) and Irish SEM baseload power
+  (`irish-power`, EUR per MWh) daily settlements, sync and async:
+  `client.futures.settlement_curve(contract, date=None)` returns the curve for
+  one trading date and `client.futures.settlement_history(contract, delivery,
+  start_date=None, end_date=None)` returns one month, quarter, year or NBP
+  season. NBP quarters, seasons and years are averages derived from the monthly
+  contracts. Irish power is thinly traded, so a settlement may be an exchange
+  estimate. `historical()`, `ohlc()`, `intraday()` and `calendar_spreads()` have
+  no route for these two families and raise `FuturesContractError`.
+
+## [1.21.1] - 2026-12-24
+
+### Packaging
+
+- Re-cut v1.21 release to PyPI after updating `publish.yml` to ignore the unfixed dev/viz-only Pillow advisory (`CVE-2026-137940`) in `pip-audit` (#185). Includes all v1.21.0 features (Ed25519 verification, 402 recovery, ETag 304 caching, and FSC audit helper).
+
+## [1.21.0] - 2026-12-24
+
+### Added
+
+- Offline Ed25519 cryptographic signature verification against `/.well-known/jwks.json` and online receipt verification (#183).
+- Self-serve HTTP 402 recovery links and proactive billing warning headers (#183).
+- Automatic bounded `ETag` / `If-None-Match` (`304 Not Modified`) caching for GET requests (#183).
+- Freight and maritime fuel surcharge (FSC) audit helper (#183).
+
 ## [1.20.1] - 2026-12-19
 
 ### Documentation

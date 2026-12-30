@@ -61,7 +61,7 @@ jobs:
           python scripts/validate_storefront_claims.py --sdist "$SDIST"
 
       - name: Run unit tests
-        run: pytest tests/ --ignore=tests/integration --ignore=tests/contract -m 'not slow' --cov=oilpriceapi --cov-report=xml -v
+        run: pytest tests/ --ignore=tests/integration -m 'not slow' --cov=oilpriceapi --cov-report=xml -v
 
       - name: Build executable snippet manifest
         run: |

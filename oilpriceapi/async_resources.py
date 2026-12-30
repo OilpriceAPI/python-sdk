@@ -56,7 +56,13 @@ from .resource_validators import (
     search_commodity_catalog,
 )
 from .resources import _calculated_metrics as metrics_ops
-from .resources._futures_slug import normalize_futures_slug
+from .resources._futures_slug import (
+    SETTLEMENT_CURVE_SLUGS,
+    normalize_futures_slug,
+    normalize_quote_slug,
+    normalize_settlement_slug,
+    require_delivery,
+)
 from .resources._removed import removed_endpoint
 from .resources._route_args import (
     bunker_grade_prefix,
@@ -86,15 +92,20 @@ class AsyncDieselResource:
         response = await self.client.request(
             method="GET", path="/v1/diesel-prices", params={"state": state.upper()}
         )
+        payload = (
+            response["data"]
+            if isinstance(response, dict) and isinstance(response.get("data"), dict)
+            else response
+        )
         location = None
-        if "regional_average" in response:
-            price_data = response["regional_average"]
-            location = response.get("location")
-        elif "data" in response:
-            price_data = response["data"]
-            location = response.get("location")
+        if isinstance(payload, dict) and isinstance(payload.get("regional_average"), dict):
+            price_data = dict(payload["regional_average"])
+            location = payload.get("location")
+        elif isinstance(payload, dict):
+            price_data = dict(payload)
+            location = payload.get("location")
         else:
-            price_data = response
+            price_data = payload
 
         # `regional_average` carries `region` ("california"), not `state`, which
         # the model requires. The envelope's location block has the code; fall
@@ -421,7 +432,7 @@ class AsyncFuturesResource:
         start_date: Optional[Union[str, date, datetime]] = None,
         end_date: Optional[Union[str, date, datetime]] = None
     ) -> List[Dict[str, Any]]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         params = {}
         if start_date is not None:
             params["start_date"] = format_date(start_date)
@@ -435,7 +446,7 @@ class AsyncFuturesResource:
         return response
 
     async def ohlc(self, contract: str, date: Optional[str] = None) -> Dict[str, Any]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         params = {}
         if date is not None:
             params["date"] = format_date(date)
@@ -447,7 +458,7 @@ class AsyncFuturesResource:
         return response
 
     async def intraday(self, contract: str) -> List[Dict[str, Any]]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/intraday")
         if "data" in response:
             return response["data"]
@@ -462,7 +473,7 @@ class AsyncFuturesResource:
 
     async def calendar_spreads(self, contract: str) -> Dict[str, Any]:
         """Calendar spreads for one contract family (``/v1/futures/{slug}/spreads``)."""
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/spreads")
         if "data" in response:
             return response["data"]
@@ -470,7 +481,50 @@ class AsyncFuturesResource:
 
     async def curve(self, contract: str) -> List[Dict[str, Any]]:
         slug = normalize_futures_slug(contract)
-        response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/curve")
+        path = f"/v1/futures/{slug}/curve"
+        if slug in SETTLEMENT_CURVE_SLUGS:
+            path = f"/v1/futures/{slug}"
+        response = await self.client.request(method="GET", path=path)
+        if "data" in response:
+            return response["data"]
+        return response
+
+    async def settlement_curve(
+        self,
+        contract: str,
+        date: Optional[Union[str, date, datetime]] = None,
+    ) -> Dict[str, Any]:
+        """UK NBP gas (pence per therm) or Irish power (EUR per MWh) settlement
+        curve for one trading date. See ``FuturesResource.settlement_curve``."""
+        slug = normalize_settlement_slug(contract)
+        params = {}
+        if date is not None:
+            params["date"] = format_date(date)
+        response = await self.client.request(
+            method="GET", path=f"/v1/futures/{slug}", params=params
+        )
+        if "data" in response:
+            return response["data"]
+        return response
+
+    async def settlement_history(
+        self,
+        contract: str,
+        delivery: str,
+        start_date: Optional[Union[str, date, datetime]] = None,
+        end_date: Optional[Union[str, date, datetime]] = None,
+    ) -> Dict[str, Any]:
+        """Daily settlements for one UK NBP gas or Irish power contract.
+        See ``FuturesResource.settlement_history``."""
+        slug = normalize_settlement_slug(contract)
+        params = {"contract": require_delivery(delivery)}
+        if start_date is not None:
+            params["start_date"] = format_date(start_date)
+        if end_date is not None:
+            params["end_date"] = format_date(end_date)
+        response = await self.client.request(
+            method="GET", path=f"/v1/futures/{slug}/historical", params=params
+        )
         if "data" in response:
             return response["data"]
         return response
@@ -1836,6 +1890,85 @@ class AsyncFuelSurchargeResource:
             subject="parcel fuel-surcharge history",
             carrier=carrier,
             service_level=service_level,
+        )
+
+    async def calculate(
+        self,
+        *,
+        current_fuel_price: Optional[float] = None,
+        state: Optional[str] = None,
+        commodity: Optional[str] = None,
+        base_fuel_price: float = 1.25,
+        mpg: float = 6.0,
+        miles: Optional[float] = None,
+        linehaul_charge: Optional[float] = None,
+        increment_step: float = 0.05,
+        increment_percent: float = 0.5,
+        surcharge_percent: Optional[float] = None,
+        source_timestamp: Optional[Union[str, datetime]] = None,
+        source: Optional[str] = None,
+        currency: str = "USD",
+        unit: str = "gallon",
+        verify_receipt: bool = False,
+        signature_receipt: Optional[Any] = None,
+        verify_url: Optional[str] = None,
+    ) -> Any:
+        """Async counterpart to :meth:`FuelSurchargeResource.calculate`."""
+        from .fuel_surcharge_calc import calculate_fuel_surcharge
+
+        resolved_price = current_fuel_price
+        resolved_ts = source_timestamp
+        resolved_source = source
+        resolved_commodity = commodity
+        resolved_currency = currency
+        resolved_unit = unit
+        resolved_receipt = signature_receipt
+
+        if resolved_price is None:
+            if state is not None:
+                diesel = await self.client.diesel.get_price(state)
+                resolved_price = diesel.price
+                resolved_ts = resolved_ts or diesel.updated_at
+                resolved_source = resolved_source or diesel.source
+                resolved_commodity = resolved_commodity or f"DIESEL_{diesel.state.upper()}"
+                resolved_currency = diesel.currency or resolved_currency
+                resolved_unit = diesel.unit or resolved_unit
+            elif commodity is not None:
+                price = await self.client.prices.get(commodity)
+                resolved_price = price.value
+                resolved_ts = resolved_ts or price.timestamp
+                resolved_commodity = price.commodity or commodity
+                resolved_currency = price.currency or resolved_currency
+                resolved_unit = price.unit or resolved_unit
+            else:
+                raise ValidationError(
+                    "Provide current_fuel_price, state, or commodity to calculate a fuel surcharge",
+                    field="current_fuel_price",
+                    status_code=None,
+                )
+
+            if resolved_receipt is None:
+                if verify_receipt:
+                    resolved_receipt = await self.client.verify_last_response()
+                else:
+                    resolved_receipt = getattr(self.client, "last_signature_receipt", None)
+
+        return calculate_fuel_surcharge(
+            current_fuel_price=resolved_price,
+            base_fuel_price=base_fuel_price,
+            mpg=mpg,
+            miles=miles,
+            linehaul_charge=linehaul_charge,
+            increment_step=increment_step,
+            increment_percent=increment_percent,
+            surcharge_percent=surcharge_percent,
+            source_timestamp=resolved_ts,
+            source=resolved_source,
+            commodity=resolved_commodity,
+            currency=resolved_currency,
+            unit=resolved_unit,
+            signature_receipt=resolved_receipt,
+            verify_url=verify_url,
         )
 
 
