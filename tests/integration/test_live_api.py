@@ -7,9 +7,11 @@ Set OILPRICEAPI_KEY environment variable to run these tests.
 
 import pytest
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from oilpriceapi import OilPriceAPI
-from oilpriceapi.exceptions import AuthenticationError, DataNotFoundError
+from oilpriceapi.exceptions import AuthenticationError, OilPriceAPIError
+
+pytestmark = [pytest.mark.live, pytest.mark.integration]
 
 # Note: .env loading and live_client fixture are provided by conftest.py
 
@@ -57,9 +59,14 @@ class TestLiveAPIIntegration:
             assert price.commodity == "BRENT_CRUDE_USD"
 
     def test_invalid_commodity(self, live_client, live_call):
-        """Test handling of invalid commodity."""
-        with pytest.raises(DataNotFoundError):
+        """Test handling of invalid commodity.
+
+        API returns HTTP 400 (invalid_code) rather than 404 since 2026-07.
+        """
+        with pytest.raises(OilPriceAPIError) as exc_info:
             live_call(live_client.prices.get, "TOTALLY_INVALID_COMMODITY_XYZ")
+
+        assert exc_info.value.status_code in (400, 404)
 
     @pytest.mark.skip(reason="API currently doesn't validate API keys for read operations")
     def test_invalid_api_key(self):
@@ -84,12 +91,14 @@ class TestLiveAPIPerformance:
 
     def test_pagination_performance(self, live_client, live_call):
         """Test pagination doesn't cause issues."""
-        # Get a reasonable amount of data
+        # Get a reasonable amount of data within recent window
+        end_date = datetime.now(timezone.utc)
+        start_date = end_date - timedelta(days=30)
         history = live_call(
             live_client.historical.get,
             commodity="BRENT_CRUDE_USD",
-            start_date="2024-01-01",
-            end_date="2024-01-31",
+            start_date=start_date.strftime("%Y-%m-%d"),
+            end_date=end_date.strftime("%Y-%m-%d"),
             per_page=1000,
         )
 
@@ -102,11 +111,13 @@ class TestLiveAPIPerformance:
     def test_get_all_historical_large_dataset(self, live_client, live_call):
         """Test get_all with large dataset (expensive)."""
         # This could use many API calls
+        end_date = datetime.now(timezone.utc)
+        start_date = end_date - timedelta(days=31)
         all_data = live_call(
             live_client.historical.get_all,
             commodity="BRENT_CRUDE_USD",
-            start_date="2024-01-01",
-            end_date="2024-02-01",
+            start_date=start_date.strftime("%Y-%m-%d"),
+            end_date=end_date.strftime("%Y-%m-%d"),
         )
 
         assert len(all_data) > 0

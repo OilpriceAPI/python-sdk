@@ -21,7 +21,7 @@ Conventions, applied throughout:
 """
 
 from datetime import date, datetime
-from typing import Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -72,6 +72,14 @@ __all__ = [
     "RefineryMarginHistory",
     "RefineryMarginPoint",
     "RelatedSpread",
+    "SparkSpread",
+    "SparkSpreadAll",
+    "SparkSpreadFleetEconomics",
+    "SparkSpreadHistoricalContext",
+    "SparkSpreadHistory",
+    "SparkSpreadLeg",
+    "SparkSpreadPlant",
+    "SparkSpreadPoint",
     "StorageAnalytics",
     "StorageAnomalies",
     "StorageCurrent",
@@ -184,6 +192,140 @@ class CrackSpreadHistory(_WireModel):
     data: List[CrackSpreadPoint]
     unit: Optional[str] = None
     benchmark_basis: Optional[Dict[str, str]] = None
+
+
+# ---------------------------------------------------------------------------
+# /v1/spreads/spark*
+# ---------------------------------------------------------------------------
+
+
+class SparkSpreadLeg(_WireModel):
+    """One underlying leg (power, natural gas, or carbon) of a spark spread."""
+
+    code: str
+    price: float
+    unit: str
+    raw_price: Optional[float] = None
+    raw_unit: Optional[str] = None
+    as_of: Optional[datetime] = None
+    collected_at: Optional[datetime] = None
+    source: Optional[str] = None
+    fallback_used: Optional[bool] = None
+    override: Optional[bool] = None
+
+
+class SparkSpreadPlant(_WireModel):
+    """Plant thermodynamic parameters used to compute the spark spread."""
+
+    heat_rate_mmbtu_per_mwh: float
+    thermal_efficiency_pct: float
+    default_benchmark_used: bool
+    carbon_included: bool
+    chp_thermal_efficiency_pct: Optional[float] = None
+
+
+class SparkSpreadHistoricalContext(_WireModel):
+    """Trailing 90-day statistical distribution and regime for a spark spread."""
+
+    window_days: int
+    observations: int
+    mean: Optional[float] = None
+    std: Optional[float] = None
+    z_score: Optional[float] = None
+    percentile: Optional[float] = None
+    regime: Optional[str] = None
+    unit: Optional[str] = None
+
+
+class SparkSpreadFleetEconomics(_WireModel):
+    """Hourly, daily, and annualized margin economics for a MW plant/campus."""
+
+    capacity_mw: float
+    currency: str
+    effective_margin_per_mwh: float
+    hourly_margin: float
+    daily_margin_24h: float
+    annualized_margin_at_100pct_cf: float
+    btm_self_gen_advantage_per_mwh: float
+
+
+class SparkSpread(_WireModel):
+    """``GET /v1/spreads/spark`` and each entry of ``/v1/spreads/spark/all``.
+
+    When requested with ``include_components=False``, raw leg prices and
+    single-response cost breakdowns (``components``, ``srmc``,
+    ``fuel_cost_per_mwh``, ``carbon_cost_per_mwh``,
+    ``implied_market_heat_rate_mmbtu_per_mwh``, ``breakeven_efficiency_pct``)
+    are omitted, returning strictly derived spread, dispatch signal, and
+    90-day z-score/percentile analytics.
+    """
+
+    zone: str
+    name: str
+    region: str
+    market: str
+    currency: str
+    unit: str
+    derived_metric: bool
+    components_included: bool
+    spark_spread: float
+    clean_spark_spread: float
+    dispatch_signal: str
+    plant: SparkSpreadPlant
+    methodology: Dict[str, Any]
+    timestamp: datetime
+    srmc: Optional[float] = None
+    fuel_cost_per_mwh: Optional[float] = None
+    carbon_cost_per_mwh: Optional[float] = None
+    carbon_intensity_tco2_per_mwh: Optional[float] = None
+    implied_market_heat_rate_mmbtu_per_mwh: Optional[float] = None
+    breakeven_efficiency_pct: Optional[float] = None
+    components: Optional[Dict[str, SparkSpreadLeg]] = None
+    historical_context: Optional[SparkSpreadHistoricalContext] = None
+    chp_thermal_credit_per_mwh: Optional[float] = None
+    chp_effective_spread: Optional[float] = None
+    fleet_economics: Optional[SparkSpreadFleetEconomics] = None
+    data_stale: Optional[bool] = None
+    stale_warning: Optional[str] = None
+
+
+class SparkSpreadAll(_WireModel):
+    """``GET /v1/spreads/spark/all``."""
+
+    market: str
+    derived_metric: bool
+    components_included: bool
+    zones_requested: int
+    zones_available: int
+    spreads: List[SparkSpread]
+
+
+class SparkSpreadPoint(_WireModel):
+    """One day of spark spread history."""
+
+    date: date
+    spark_spread: float
+    clean_spark_spread: float
+    srmc: float
+    power_price: float
+    gas_price: float
+    carbon_price: Optional[float] = None
+    implied_market_heat_rate_mmbtu_per_mwh: Optional[float] = None
+
+
+class SparkSpreadHistory(_WireModel):
+    """``GET /v1/spreads/spark/historical``."""
+
+    zone: str
+    name: str
+    market: str
+    currency: str
+    unit: str
+    period: HistoryPeriod
+    coverage: HistoryCoverage
+    data_revised_at: Optional[datetime]
+    count: int
+    data: List[SparkSpreadPoint]
 
 
 class GasoilCrackLeg(_WireModel):

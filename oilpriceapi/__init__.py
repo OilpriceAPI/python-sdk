@@ -16,6 +16,7 @@ from oilpriceapi.client import OilPriceAPI
 from oilpriceapi.exceptions import (
     AuthenticationError,
     BadRequestError,
+    BillingWarning,
     ConfigurationError,
     DataNotFoundError,
     FuturesContractError,
@@ -28,6 +29,10 @@ from oilpriceapi.exceptions import (
     SubscriptionIntervalError,
     TimeoutError,
     ValidationError,
+)
+from oilpriceapi.fuel_surcharge_calc import (
+    FuelSurchargeAuditReceipt,
+    calculate_fuel_surcharge,
 )
 from oilpriceapi.models import (
     DataConnectorPrice,
@@ -58,10 +63,18 @@ from oilpriceapi.streaming import (
     StreamingNotInstalledError,
     StreamUpdate,
 )
+from oilpriceapi.verification import (
+    JWKSCache,
+    SignatureReceipt,
+    parse_signature_receipt,
+    verify_ed25519_signature,
+    verify_response,
+)
 
 __all__ = [
     "OilPriceAPI",
     "AsyncOilPriceAPI",
+    "BillingWarning",
     "OilPriceAPIError",
     "BadRequestError",
     "AuthenticationError",
@@ -76,6 +89,13 @@ __all__ = [
     "NetworkError",
     "TimeoutError",
     "ConfigurationError",
+    "SignatureReceipt",
+    "JWKSCache",
+    "parse_signature_receipt",
+    "verify_ed25519_signature",
+    "verify_response",
+    "FuelSurchargeAuditReceipt",
+    "calculate_fuel_surcharge",
     "DieselPrice",
     "DieselStation",
     "DieselStationsResponse",

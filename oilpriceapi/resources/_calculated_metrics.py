@@ -47,6 +47,9 @@ from ..metrics_models import (
     PriceContext,
     RefineryMargin,
     RefineryMarginHistory,
+    SparkSpread,
+    SparkSpreadAll,
+    SparkSpreadHistory,
     StorageAnalytics,
 )
 from ..resource_validators import format_date
@@ -259,6 +262,108 @@ def basis_historical(
 
 def basis_all() -> "MetricsCall[List[BasisSpread]]":
     return _collection("/v1/spreads/basis/all", "spreads", BasisSpread, "basis spread list")
+
+
+def _spark_number(name: str, value: Optional[float], low: float, high: float) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _refuse(f"{name} must be a number", name, value)
+    fval = float(value)
+    if fval != fval or fval < low or fval > high:
+        raise _refuse(f"{name} must be between {low} and {high}", name, value)
+    return str(fval)
+
+
+def _spark_bool(name: str, value: Optional[bool]) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, bool):
+        raise _refuse(f"{name} must be a boolean", name, value)
+    return "true" if value else "false"
+
+
+def spark(
+    zone: Optional[str] = None,
+    heat_rate: Optional[float] = None,
+    efficiency: Optional[float] = None,
+    carbon_price: Optional[float] = None,
+    chp_thermal_efficiency: Optional[float] = None,
+    capacity_mw: Optional[float] = None,
+    include_components: Optional[bool] = None,
+) -> "MetricsCall[SparkSpread]":
+    if heat_rate is not None and efficiency is not None:
+        raise _refuse(
+            "Specify either heat_rate or efficiency, not both",
+            "efficiency",
+            efficiency,
+        )
+    params = _params(
+        zone=_text("zone", zone, required=False),
+        heat_rate=_spark_number("heat_rate", heat_rate, 4.0, 15.0),
+        efficiency=_spark_number("efficiency", efficiency, 0.22, 85.0),
+        carbon_price=_spark_number("carbon_price", carbon_price, 0.0, 1000.0),
+        chp_thermal_efficiency=_spark_number(
+            "chp_thermal_efficiency", chp_thermal_efficiency, 0.05, 60.0
+        ),
+        capacity_mw=_spark_number("capacity_mw", capacity_mw, 0.1, 10000.0),
+        include_components=_spark_bool("include_components", include_components),
+    )
+    return _object("/v1/spreads/spark", params, SparkSpread, "spark spread")
+
+
+def spark_all(
+    market: Optional[str] = None,
+    heat_rate: Optional[float] = None,
+    efficiency: Optional[float] = None,
+    chp_thermal_efficiency: Optional[float] = None,
+    capacity_mw: Optional[float] = None,
+    include_components: Optional[bool] = None,
+) -> "MetricsCall[SparkSpreadAll]":
+    if heat_rate is not None and efficiency is not None:
+        raise _refuse(
+            "Specify either heat_rate or efficiency, not both",
+            "efficiency",
+            efficiency,
+        )
+    market_val = _text("market", market, required=False)
+    if market_val is not None and market_val.lower() not in ("us", "uk", "eu"):
+        raise _refuse("market must be one of us, uk, eu", "market", market)
+    params = _params(
+        market=market_val.lower() if market_val else None,
+        heat_rate=_spark_number("heat_rate", heat_rate, 4.0, 15.0),
+        efficiency=_spark_number("efficiency", efficiency, 0.22, 85.0),
+        chp_thermal_efficiency=_spark_number(
+            "chp_thermal_efficiency", chp_thermal_efficiency, 0.05, 60.0
+        ),
+        capacity_mw=_spark_number("capacity_mw", capacity_mw, 0.1, 10000.0),
+        include_components=_spark_bool("include_components", include_components),
+    )
+    return _object("/v1/spreads/spark/all", params, SparkSpreadAll, "spark spread list")
+
+
+def spark_historical(
+    zone: Optional[str] = None,
+    heat_rate: Optional[float] = None,
+    efficiency: Optional[float] = None,
+    carbon_price: Optional[float] = None,
+    start_date: Optional[DateInput] = None,
+    end_date: Optional[DateInput] = None,
+) -> "MetricsCall[SparkSpreadHistory]":
+    if heat_rate is not None and efficiency is not None:
+        raise _refuse(
+            "Specify either heat_rate or efficiency, not both",
+            "efficiency",
+            efficiency,
+        )
+    params = _params(
+        zone=_text("zone", zone, required=False),
+        heat_rate=_spark_number("heat_rate", heat_rate, 4.0, 15.0),
+        efficiency=_spark_number("efficiency", efficiency, 0.22, 85.0),
+        carbon_price=_spark_number("carbon_price", carbon_price, 0.0, 1000.0),
+    )
+    params.update(_window(start_date, end_date))
+    return _object("/v1/spreads/spark/historical", params, SparkSpreadHistory, "spark spread history")
 
 
 def curve_structure(commodity: str) -> "MetricsCall[CurveStructure]":

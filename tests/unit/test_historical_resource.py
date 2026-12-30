@@ -394,8 +394,35 @@ class TestHistoricalResourceEndpointSelection:
     """Test endpoint selection based on date range."""
 
     @patch('httpx.Client.request')
-    def test_selects_past_day_endpoint_for_1_day_range(self, mock_request, api_key):
-        """Test that 1 day range uses /v1/prices/past_day endpoint."""
+    def test_selects_past_day_endpoint_for_same_day_query(self, mock_request, api_key):
+        """Test that a single-day query uses /v1/prices/past_day with `at` (not start_date/end_date)."""
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "status": "success",
+            "data": {"prices": []}
+        }
+        mock_response.headers = {"X-Total-Pages": "1", "X-Page": "1", "X-Per-Page": "100"}
+        mock_request.return_value = mock_response
+
+        client = OilPriceAPI(api_key=api_key)
+        client.historical.get(
+            commodity="WTI_USD",
+            start_date="2024-12-16",
+            end_date="2024-12-16",
+        )
+
+        # Verify /v1/prices/past_day is called with `at` and without start_date/end_date
+        call_args = mock_request.call_args
+        assert "/v1/prices/past_day" in call_args.kwargs["url"]
+        params = call_args.kwargs["params"]
+        assert params["at"] == "2024-12-16"
+        assert "start_date" not in params
+        assert "end_date" not in params
+
+    @patch('httpx.Client.request')
+    def test_selects_past_week_endpoint_for_1_day_date_range(self, mock_request, api_key):
+        """Test that a 1-day start_date/end_date span uses /v1/prices/past_week (which accepts range params)."""
         mock_response = Mock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
@@ -412,9 +439,11 @@ class TestHistoricalResourceEndpointSelection:
             end_date="2024-12-16",
         )
 
-        # Verify correct endpoint was called
         call_args = mock_request.call_args
-        assert "/v1/prices/past_day" in call_args.kwargs["url"]
+        assert "/v1/prices/past_week" in call_args.kwargs["url"]
+        params = call_args.kwargs["params"]
+        assert params["start_date"] == "2024-12-15"
+        assert params["end_date"] == "2024-12-16"
 
     @patch('httpx.Client.request')
     def test_selects_past_week_endpoint_for_7_day_range(self, mock_request, api_key):
