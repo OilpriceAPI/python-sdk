@@ -36,9 +36,17 @@ VALID_SLUGS: Set[str] = {
     "lng-jkm",
     "eu-carbon",
     "uk-carbon",
+    "nbp-gas",
+    "irish-power",
     "continuous/brent",
     "continuous/wti",
 }
+
+# UK NBP gas and Irish SEM baseload power. The API serves these as a settlement
+# curve per trading date (``/v1/futures/{slug}``) plus per-contract history
+# (``/historical?contract=``). They have no curve, ohlc, intraday or spreads
+# route, and rows carry ``settlement`` rather than ``last_price``.
+SETTLEMENT_CURVE_SLUGS: Set[str] = {"nbp-gas", "irish-power"}
 
 # Older public route names remain valid caller inputs, but the SDK emits the
 # instrument-generic route so new traffic does not encode a reporting venue.
@@ -69,6 +77,8 @@ CONTRACT_CODE_TO_SLUG: Dict[str, str] = {
     "EU_CARBON": "eu-carbon",
     "UKA": "uk-carbon",     # ICE UKA (UK) carbon
     "UK_CARBON": "uk-carbon",
+    "NBP": "nbp-gas",       # UK NBP natural gas, pence per therm
+    "ISEM": "irish-power",  # Irish SEM baseload power, EUR per MWh
 }
 
 
@@ -183,3 +193,50 @@ def normalize_futures_slug(contract: str) -> str:
         field="contract",
         value=contract,
     )
+
+
+def normalize_quote_slug(contract: str) -> str:
+    """Resolve ``contract`` for a route the settlement-curve families lack.
+
+    Raises:
+        FuturesContractError: For ``nbp-gas`` and ``irish-power``, naming the
+            methods that do serve them.
+    """
+    slug = normalize_futures_slug(contract)
+    if slug in SETTLEMENT_CURVE_SLUGS:
+        raise FuturesContractError(
+            f"The API has no such route for {slug!r}. Use "
+            f"client.futures.settlement_curve({slug!r}) for the curve on one "
+            f"trading date, or client.futures.settlement_history({slug!r}, "
+            f"'2027-Q1') for one contract by trading date.",
+            field="contract",
+            value=contract,
+        )
+    return slug
+
+
+def normalize_settlement_slug(contract: str) -> str:
+    """Resolve ``contract`` to ``nbp-gas`` or ``irish-power``, or raise."""
+    slug = normalize_futures_slug(contract)
+    if slug not in SETTLEMENT_CURVE_SLUGS:
+        raise FuturesContractError(
+            f"Settlement curves are available for nbp-gas (NBP) and irish-power "
+            f"(ISEM), got {contract!r}. Use client.futures.curve() for other "
+            f"families.",
+            field="contract",
+            value=contract,
+        )
+    return slug
+
+
+def require_delivery(delivery: str) -> str:
+    """Return the trimmed delivery contract, or raise when it is blank."""
+    if not delivery or not str(delivery).strip():
+        raise FuturesContractError(
+            "delivery must name one contract: a month ('2027-01'), a quarter "
+            "('2027-Q1'), a year ('2027') or, for NBP, a season ('2027-summer', "
+            "'2027-winter').",
+            field="delivery",
+            value=delivery,
+        )
+    return str(delivery).strip()

@@ -56,7 +56,13 @@ from .resource_validators import (
     search_commodity_catalog,
 )
 from .resources import _calculated_metrics as metrics_ops
-from .resources._futures_slug import normalize_futures_slug
+from .resources._futures_slug import (
+    SETTLEMENT_CURVE_SLUGS,
+    normalize_futures_slug,
+    normalize_quote_slug,
+    normalize_settlement_slug,
+    require_delivery,
+)
 from .resources._removed import removed_endpoint
 from .resources._route_args import (
     bunker_grade_prefix,
@@ -426,7 +432,7 @@ class AsyncFuturesResource:
         start_date: Optional[Union[str, date, datetime]] = None,
         end_date: Optional[Union[str, date, datetime]] = None
     ) -> List[Dict[str, Any]]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         params = {}
         if start_date is not None:
             params["start_date"] = format_date(start_date)
@@ -440,7 +446,7 @@ class AsyncFuturesResource:
         return response
 
     async def ohlc(self, contract: str, date: Optional[str] = None) -> Dict[str, Any]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         params = {}
         if date is not None:
             params["date"] = format_date(date)
@@ -452,7 +458,7 @@ class AsyncFuturesResource:
         return response
 
     async def intraday(self, contract: str) -> List[Dict[str, Any]]:
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/intraday")
         if "data" in response:
             return response["data"]
@@ -467,7 +473,7 @@ class AsyncFuturesResource:
 
     async def calendar_spreads(self, contract: str) -> Dict[str, Any]:
         """Calendar spreads for one contract family (``/v1/futures/{slug}/spreads``)."""
-        slug = normalize_futures_slug(contract)
+        slug = normalize_quote_slug(contract)
         response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/spreads")
         if "data" in response:
             return response["data"]
@@ -475,7 +481,50 @@ class AsyncFuturesResource:
 
     async def curve(self, contract: str) -> List[Dict[str, Any]]:
         slug = normalize_futures_slug(contract)
-        response = await self.client.request(method="GET", path=f"/v1/futures/{slug}/curve")
+        path = f"/v1/futures/{slug}/curve"
+        if slug in SETTLEMENT_CURVE_SLUGS:
+            path = f"/v1/futures/{slug}"
+        response = await self.client.request(method="GET", path=path)
+        if "data" in response:
+            return response["data"]
+        return response
+
+    async def settlement_curve(
+        self,
+        contract: str,
+        date: Optional[Union[str, date, datetime]] = None,
+    ) -> Dict[str, Any]:
+        """UK NBP gas (pence per therm) or Irish power (EUR per MWh) settlement
+        curve for one trading date. See ``FuturesResource.settlement_curve``."""
+        slug = normalize_settlement_slug(contract)
+        params = {}
+        if date is not None:
+            params["date"] = format_date(date)
+        response = await self.client.request(
+            method="GET", path=f"/v1/futures/{slug}", params=params
+        )
+        if "data" in response:
+            return response["data"]
+        return response
+
+    async def settlement_history(
+        self,
+        contract: str,
+        delivery: str,
+        start_date: Optional[Union[str, date, datetime]] = None,
+        end_date: Optional[Union[str, date, datetime]] = None,
+    ) -> Dict[str, Any]:
+        """Daily settlements for one UK NBP gas or Irish power contract.
+        See ``FuturesResource.settlement_history``."""
+        slug = normalize_settlement_slug(contract)
+        params = {"contract": require_delivery(delivery)}
+        if start_date is not None:
+            params["start_date"] = format_date(start_date)
+        if end_date is not None:
+            params["end_date"] = format_date(end_date)
+        response = await self.client.request(
+            method="GET", path=f"/v1/futures/{slug}/historical", params=params
+        )
         if "data" in response:
             return response["data"]
         return response
