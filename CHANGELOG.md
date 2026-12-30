@@ -4,6 +4,102 @@ All notable changes to the OilPriceAPI Python SDK will be documented in this fil
 
 ## [Unreleased]
 
+## [1.21.1] - 2026-12-24
+
+### Packaging
+
+- Re-cut v1.21 release to PyPI after updating `publish.yml` to ignore the unfixed dev/viz-only Pillow advisory (`CVE-2026-137940`) in `pip-audit` (#185). Includes all v1.21.0 features (Ed25519 verification, 402 recovery, ETag 304 caching, and FSC audit helper).
+
+## [1.21.0] - 2026-12-24
+
+### Added
+
+- Offline Ed25519 cryptographic signature verification against `/.well-known/jwks.json` and online receipt verification (#183).
+- Self-serve HTTP 402 recovery links and proactive billing warning headers (#183).
+- Automatic bounded `ETag` / `If-None-Match` (`304 Not Modified`) caching for GET requests (#183).
+- Freight and maritime fuel surcharge (FSC) audit helper (#183).
+
+## [1.20.1] - 2026-12-19
+
+### Documentation
+
+- Added Brent & WTI API benchmark and provider comparison links (2026 benchmark methodology, open-source runner, canonical crude API guide, and hosted MCP server) to the README (#180).
+
+## [1.20.0] - 2026-12-14
+
+### Added
+
+- **US/UK/EU Spark & Clean Spark Spread endpoints (`client.spreads`, #178).**
+  Added synchronous (`SpreadsResource`) and asynchronous
+  (`AsyncSpreadsResource`) methods with local argument validation and typed
+  Pydantic response models (`SparkSpread`, `SparkSpreadAll`,
+  `SparkSpreadHistory`):
+  - `client.spreads.spark(...)` (`GET /v1/spreads/spark`) for programmable
+    U.S., UK, and European spark and clean spark spreads supporting
+    `zone`, `heat_rate` / `efficiency`, `carbon_price`,
+    `chp_thermal_efficiency`, and `capacity_mw`.
+  - `client.spreads.spark_all(...)` (`GET /v1/spreads/spark/all`) for the
+    live spark spread matrix across available `us`, `uk`, and `eu` markets.
+  - `client.spreads.spark_historical(...)` (`GET /v1/spreads/spark/historical`)
+    for daily historical spark and clean spark spread series.
+- **Derived-only spark spread mode (`include_components=False`, #178).**
+  Passing `include_components=False` to `client.spreads.spark(...)` or
+  `client.spreads.spark_all(...)` omits underlying leg prices and cost
+  breakdowns, returning strictly derived spread values, dispatch signals,
+  and statistical analytics.
+- **90-day z-score and regime context (#178).** Exposed
+  `SparkSpreadHistoricalContext` (`window_days`, `observations`, `mean`,
+  `std`, `z_score`, `percentile`, `regime`) on spark spread responses.
+
+## [1.19.0] - 2026-11-29
+
+### Added
+
+- **Energy Supply Constraints resource (`client.constraints`, #174).** Added
+  synchronous `ConstraintsResource` and asynchronous `AsyncConstraintsResource`
+  covering `GET /v1/constraints/monitors` (`region`/`category` filters),
+  `GET /v1/constraints/us`, and `GET /v1/constraints/padd/{1..5}` with local
+  argument validation (`oilpriceapi-api#11691`).
+- **Crack spread `benchmark_basis` and historical `unit` (#174).** Exposed
+  `benchmark_basis` (`physical_spot` vs. `futures` per leg) on `CrackSpread`
+  and `CrackSpreadHistory`, plus `unit` on `CrackSpreadHistory`
+  (`oilpriceapi-api#11681`).
+
+### Fixed
+
+- **Stopped sending unread `?region=` on `storage.regional()` (#174).**
+  `GET /v1/storage/regional` refuses unknown query parameters with HTTP 400
+  (`oilpriceapi-api#11644`). Passing `region` to `storage.regional(region=...)`
+  now emits a `DeprecationWarning` and filters the returned payload client-side.
+
+## [1.18.0] - 2026-11-15
+
+### Changed
+
+- **Dropped Python 3.8 and 3.9 support.** Both versions are end-of-life (Python 3.8 
+  reached EOL in October 2024, Python 3.9 in October 2025) and are no longer 
+  available on the latest Ubuntu GitHub Actions runners (ubuntu-26.04). The package 
+  now requires Python 3.10 or later. Added support for Python 3.13 and 3.14 in CI.
+  - Updated `requires-python` from `>=3.8` to `>=3.10` in `pyproject.toml`
+  - Removed Python 3.8 and 3.9 classifiers, added 3.13 and 3.14 classifiers
+  - Removed conditional `typing-extensions` dependency (only needed for Python < 3.10)
+  - Updated tool configuration targets (black, ruff, mypy) to reflect the new minimum
+
+### Fixed
+
+- **The history-gate 402 now carries its upgrade link (#163).** From
+  2026-11-16 12:00 UTC `/v1/prices/historical` and `/v1/prices/history`
+  return 402 `UPGRADE_REQUIRED` for accounts without history access, joining
+  the `past_*` endpoints. The API sends the link as `upgrade.url`;
+  `PaymentRequiredError.remediation_url` now reads it (a top-level
+  `remediation_url` or `upgrade_url` still wins). `oilprice historical`
+  prints the upgrade link instead of a bare `[402]`, and suggests
+  `oilprice price` only when latest prices are still available (#164).
+- `viz.create_small_multiples()` no longer raises when every commodity fits
+  in one row, which was the default call with three or fewer codes (#158).
+- Constructing a client no longer imports matplotlib or emits
+  `ImportWarning`; `client.viz` is built on first use (#151).
+
 ## [1.17.0] - 2026-10-03
 
 ### Fixed

@@ -29,6 +29,9 @@ from ..metrics_models import (
     PhysicalPremiumHistory,
     RefineryMargin,
     RefineryMarginHistory,
+    SparkSpread,
+    SparkSpreadAll,
+    SparkSpreadHistory,
 )
 from . import _calculated_metrics as ops
 from ._calculated_metrics import DateInput
@@ -218,3 +221,91 @@ class SpreadsResource:
     def physical_premium_all(self) -> List[PhysicalPremium]:
         """Get the latest premium for every commodity with data."""
         return ops.run_sync(self.client, ops.physical_premium_all())
+
+    # -- spark spreads (US, UK, EU) -------------------------------------------
+
+    def spark(
+        self,
+        zone: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        carbon_price: Optional[float] = None,
+        chp_thermal_efficiency: Optional[float] = None,
+        capacity_mw: Optional[float] = None,
+        include_components: Optional[bool] = None,
+    ) -> SparkSpread:
+        """Get a programmable U.S., UK, or European spark / clean spark spread.
+
+        Args:
+            zone: Hub or bidding zone (e.g. ``"houston"``, ``"mid_atlantic"``,
+                ``"gb"``, ``"de_lu"``, ``"fr"``, ``"nl"``, ``"it_north"``).
+                Omit to use server default (``"houston"``).
+            heat_rate: Plant heat rate in MMBtu/MWh (4.0 to 15.0). Mutually
+                exclusive with ``efficiency``.
+            efficiency: Thermal efficiency as decimal (0.22..0.85) or percent
+                (22..85). Mutually exclusive with ``heat_rate``.
+            carbon_price: Optional carbon allowance override in zone currency
+                per tCO2 (0 to 1000).
+            chp_thermal_efficiency: Optional CHP waste-heat recovery efficiency
+                (0.05..0.60 or 5..60%) for boiler-displaced CHP effective spread.
+            capacity_mw: Optional plant or BTM campus capacity in MW (0.1..10000).
+            include_components: Set ``False`` to omit underlying leg prices and
+                cost breakdowns, returning strictly derived spread, dispatch
+                signal, and 90-day z-score/percentile analytics.
+        """
+        return ops.run_sync(
+            self.client,
+            ops.spark(
+                zone=zone,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                carbon_price=carbon_price,
+                chp_thermal_efficiency=chp_thermal_efficiency,
+                capacity_mw=capacity_mw,
+                include_components=include_components,
+            ),
+        )
+
+    def spark_all(
+        self,
+        market: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        chp_thermal_efficiency: Optional[float] = None,
+        capacity_mw: Optional[float] = None,
+        include_components: Optional[bool] = None,
+    ) -> SparkSpreadAll:
+        """Get the live spark spread matrix across available U.S., UK, and EU zones."""
+        return ops.run_sync(
+            self.client,
+            ops.spark_all(
+                market=market,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                chp_thermal_efficiency=chp_thermal_efficiency,
+                capacity_mw=capacity_mw,
+                include_components=include_components,
+            ),
+        )
+
+    def spark_historical(
+        self,
+        zone: Optional[str] = None,
+        heat_rate: Optional[float] = None,
+        efficiency: Optional[float] = None,
+        carbon_price: Optional[float] = None,
+        start_date: Optional[DateInput] = None,
+        end_date: Optional[DateInput] = None,
+    ) -> SparkSpreadHistory:
+        """Get daily historical spark / clean spark spread series for a zone."""
+        return ops.run_sync(
+            self.client,
+            ops.spark_historical(
+                zone=zone,
+                heat_rate=heat_rate,
+                efficiency=efficiency,
+                carbon_price=carbon_price,
+                start_date=start_date,
+                end_date=end_date,
+            ),
+        )

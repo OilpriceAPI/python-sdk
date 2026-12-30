@@ -27,8 +27,13 @@ env_vars = dotenv_values(env_path)
 
 # Get API credentials
 # Prefer .env for local dev, fall back to the environment for CI
-# (weekly-health.yml sets OILPRICEAPI_KEY from the OILPRICEAPI_TEST_KEY secret).
-API_KEY = env_vars.get('OILPRICEAPI_KEY') or os.environ.get('OILPRICEAPI_KEY')
+# (live-tests.yml sets OILPRICEAPI_TEST_KEY; weekly-health.yml sets OILPRICEAPI_KEY).
+API_KEY = (
+    env_vars.get('OILPRICEAPI_KEY')
+    or os.environ.get('OILPRICEAPI_KEY')
+    or env_vars.get('OILPRICEAPI_TEST_KEY')
+    or os.environ.get('OILPRICEAPI_TEST_KEY')
+)
 BASE_URL = env_vars.get('OILPRICEAPI_BASE_URL') or os.environ.get('OILPRICEAPI_BASE_URL', 'https://api.oilpriceapi.com')
 
 # CI shares a single 1-request/second API key across repositories, so live

@@ -4,11 +4,34 @@ Storage Resource
 Oil inventory and storage data operations.
 """
 
+import warnings
 from datetime import date, datetime
 from typing import Any, Dict, Optional, Union
 
 from ..resource_validators import format_date
 from ._route_args import storage_history_code, storage_history_period
+
+
+def _filter_regional_storage(payload: Any, region: str) -> Any:
+    """Filter a ``/v1/storage/regional`` payload client-side by region token.
+
+    ``GET /v1/storage/regional`` returns all PADD regions and refuses unknown
+    query parameters (such as ``?region=``) with HTTP 400.
+    """
+    target = region.strip().lower()
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if str(key).strip().lower() == target:
+                return value
+        if str(payload.get("region", "")).strip().lower() == target:
+            return payload
+    elif isinstance(payload, list):
+        for item in payload:
+            if isinstance(item, dict):
+                code = str(item.get("code") or item.get("region") or "").strip().lower()
+                if code == target:
+                    return item
+    return payload
 
 
 class StorageResource:
@@ -88,34 +111,36 @@ class StorageResource:
     def regional(self, region: Optional[str] = None) -> Dict[str, Any]:
         """Get regional storage data.
 
+        ``GET /v1/storage/regional`` returns all regions without accepting a
+        ``region`` query parameter. Passing ``region`` is deprecated and now
+        filters the response client-side rather than sending an unsupported
+        query parameter.
+
         Args:
-            region: Optional region filter (e.g., "PADD1", "PADD2", "PADD3")
+            region: Deprecated optional region filter (e.g., ``"PADD3"``),
+                applied client-side.
 
         Returns:
             Regional storage data
-
-        Example:
-            >>> regional = client.storage.regional()
-            >>> for region, data in regional.items():
-            ...     print(f"{region}: {data['value']} barrels")
-            >>>
-            >>> # Specific region
-            >>> padd3 = client.storage.regional(region="PADD3")
         """
-        params = {}
-        if region:
-            params["region"] = region
+        if region is not None:
+            warnings.warn(
+                "Passing `region` to storage.regional() is deprecated: "
+                "GET /v1/storage/regional returns all regions and refuses `?region=`. "
+                "Filtering client-side instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
 
         response = self.client.request(
             method="GET",
             path="/v1/storage/regional",
-            params=params
         )
 
-        # Parse response
-        if "data" in response:
-            return response["data"]
-        return response
+        payload = response["data"] if isinstance(response, dict) and "data" in response else response
+        if region:
+            return _filter_regional_storage(payload, region)
+        return payload
 
     def history(self, code: str, period: str = "90d") -> Dict[str, Any]:
         """Get historical storage data for a storage series.

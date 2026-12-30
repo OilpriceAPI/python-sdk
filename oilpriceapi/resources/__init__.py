@@ -9,6 +9,7 @@ from .analysis import AnalysisResource
 from .analytics import AnalyticsResource
 from .bunker_fuels import BunkerFuelsResource
 from .commodities import CommoditiesResource
+from .constraints import ConstraintsResource
 from .data_quality import DataQualityResource
 from .data_sources import DataSourcesResource
 from .demo import DemoResource
@@ -32,6 +33,7 @@ __all__ = [
     "DieselResource",
     "AlertsResource",
     "CommoditiesResource",
+    "ConstraintsResource",
     "FuturesResource",
     "StorageResource",
     "RigCountsResource",
